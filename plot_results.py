@@ -14,8 +14,8 @@ mem = [float(r["memory_mb"]) for r in rows]
 
 fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
 
-axes[0].loglog(reads, naive, "o-", label="Krahasime naive (n^2)")
-axes[0].loglog(reads, cands, "s-", label="Kandidate me k-mer index")
+axes[0].loglog(reads, naive, "o-", label="Krahasime naive teorike (n^2)")
+axes[0].loglog(reads, cands, "s-", label="Kandidate te gjeneruar nga indeksi k-mer")
 axes[0].set_title("Numri i krahasimeve")
 axes[0].set_xlabel("Numri i reads")
 axes[0].set_ylabel("Krahasime (shkalle logaritmike)")
@@ -34,7 +34,7 @@ axes[1].grid(True, alpha=0.3)
 ideal_m = [mem[0] * r / reads[0] for r in reads]
 axes[2].plot(reads, mem, "o-", label="Memoria e matur")
 axes[2].plot(reads, ideal_m, "--", label="Rritje lineare ideale")
-axes[2].set_title("Memoria maksimale")
+axes[2].set_title("Memoria kulmore")
 axes[2].set_xlabel("Numri i reads")
 axes[2].set_ylabel("MB")
 axes[2].legend()

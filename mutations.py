@@ -6,8 +6,15 @@ from assembler import build_graph, greedy_assemble
 from consensus import build_pileup, build_consensus, edit_distance_banded
 
 def mutate_genome(genome, n_sub=5, n_ins=3, n_del=3, seed=7):
+    if min(n_sub, n_ins, n_del) < 0:
+        raise ValueError("numri i mutacioneve nuk mund te jete negativ")
     rng = random.Random(seed)
     total = n_sub + n_ins + n_del
+    if total and len(genome) < 120:
+        raise ValueError("genomi duhet te kete te pakten 120 baza per mutacionet e simuluara")
+    capacity = (len(genome) - 120) // 60 + 1 if total else 0
+    if total > capacity:
+        raise ValueError("ka shume mutacione per gjatesine e genomit dhe hapesiren minimale")
     positions = []
     while len(positions) < total:
         p = rng.randint(60, len(genome) - 60)
@@ -35,34 +42,50 @@ def mutate_genome(genome, n_sub=5, n_ins=3, n_del=3, seed=7):
     return sample, sorted(truth, key=lambda t: t[1])
 
 def align_to_reference(cons, ref, band=60):
+    """Rreshtim global me brez dhe gjurme kompakte ne bajte."""
     n, m = len(cons), len(ref)
     band = max(band, abs(n - m))
-    INF = 10 ** 9
-    dp = {(0, 0): 0}
-    for j in range(1, min(m, band) + 1):
-        dp[(0, j)] = j
+    inf = n + m + 1
+
+    prev_lo = 0
+    prev_hi = min(m, band)
+    prev = list(range(prev_hi + 1))
+    trace = [bytearray([2] * (prev_hi + 1))]
+
     for i in range(1, n + 1):
-        for j in range(max(0, i - band), min(m, i + band) + 1):
-            best = dp.get((i - 1, j), INF) + 1
-            if j > 0:
-                cost = 0 if cons[i - 1] == ref[j - 1] else 1
-                best = min(best,
-                           dp.get((i - 1, j - 1), INF) + cost,
-                           dp.get((i, j - 1), INF) + 1)
-            dp[(i, j)] = best
+        lo = max(0, i - band)
+        hi = min(m, i + band)
+        cur = [inf] * (hi - lo + 1)
+        back = bytearray(len(cur))
+        for j in range(lo, hi + 1):
+            up = prev[j - prev_lo] + 1 if prev_lo <= j <= prev_hi else inf
+            diag = (prev[j - 1 - prev_lo] + (cons[i - 1] != ref[j - 1])
+                    if j > 0 and prev_lo <= j - 1 <= prev_hi else inf)
+            left = cur[j - 1 - lo] + 1 if j > lo else inf
+            value = min(up, diag, left)
+            cur[j - lo] = value
+            if diag == value:
+                back[j - lo] = 0
+            elif up == value:
+                back[j - lo] = 1
+            else:
+                back[j - lo] = 2
+        prev, prev_lo, prev_hi = cur, lo, hi
+        trace.append(back)
+
+    if not prev_lo <= m <= prev_hi:
+        return []
     i, j = n, m
     events = []
     while i > 0 or j > 0:
-        cur = dp[(i, j)]
-        if i > 0 and j > 0:
-            cost = 0 if cons[i - 1] == ref[j - 1] else 1
-            if cur == dp.get((i - 1, j - 1), INF) + cost:
-                if cost:
-                    events.append(("SUB", j - 1, ref[j - 1], cons[i - 1]))
-                i -= 1
-                j -= 1
-                continue
-        if i > 0 and cur == dp.get((i - 1, j), INF) + 1:
+        lo = max(0, i - band)
+        direction = trace[i][j - lo]
+        if i > 0 and j > 0 and direction == 0:
+            if cons[i - 1] != ref[j - 1]:
+                events.append(("SUB", j - 1, ref[j - 1], cons[i - 1]))
+            i -= 1
+            j -= 1
+        elif i > 0 and (j == 0 or direction == 1):
             events.append(("INS", j, "", cons[i - 1]))
             i -= 1
         else:
@@ -70,6 +93,7 @@ def align_to_reference(cons, ref, band=60):
             j -= 1
     events.reverse()
     return events
+
 def merge_events(events):
     merged = []
     for kind, p, ref, alt in events:
@@ -129,6 +153,6 @@ if __name__ == "__main__":
     print("Variante te zbuluara:", len(detected))
     for d in detected:
         print("  ", d)
-    print("Te sakta:", tp, "| Alarme te rreme:", fp, "| Te humbura:", fn)
-    print("Precision:", round(tp / max(1, len(detected)), 3))
-    print("Recall:", round(tp / max(1, len(truth)), 3))
+    print("Te sakta:", tp, "| Pozitive te rreme:", fp, "| Te humbura:", fn)
+    print("Precizioni:", round(tp / max(1, len(detected)), 3))
+    print("Ndjeshmeria:", round(tp / max(1, len(truth)), 3))

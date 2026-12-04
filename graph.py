@@ -35,9 +35,9 @@ if __name__ == "__main__":
     edges, no_out, mirrored = graph_stats(graph, n)
 
     print("Skaje:", edges)
-    print("Shkalla mesatare dalese:", round(edges / n, 2))
+    print("Shkalla mesatare dalese:", round(edges / n, 2) if n else 0)
     print("Nyje pa skaj dales:", no_out)
-    print("Skaje me pasqyre:", mirrored, "nga", edges)
-    best = max(((a, b, w) for a, nb in graph.items() for b, w in nb.items()),
-               key=lambda x: x[2])
-    print("Skaji me peshe me te madhe:", best)
+    print("Skaje te pasqyruara:", mirrored, "nga", edges)
+    weighted_edges = ((a, b, w) for a, nb in graph.items() for b, w in nb.items())
+    best = max(weighted_edges, key=lambda x: x[2], default=None)
+    print("Skaji me peshen me te madhe:", best if best is not None else "Nuk ka skaje")

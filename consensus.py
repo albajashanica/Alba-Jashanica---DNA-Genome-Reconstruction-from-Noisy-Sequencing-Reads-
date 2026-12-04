@@ -23,6 +23,7 @@ def semi_global(read, window):
             ops.append(("I", j - 1, read[i - 1], i - 1)); i -= 1
         else:
             ops.append(("D", j - 1, "-", None)); j -= 1
+    ops.reverse()
     return edits, ops
 
 def align_read(read, contig, cindex, k, band=10, quality=None):
@@ -53,7 +54,7 @@ def build_pileup(contig, reads, k, qualities=None):
     for p in range(len(contig) - k + 1):
         cindex[contig[p:p + k]].append(p)
     counts = [defaultdict(int) for _ in contig]
-    ins = defaultdict(lambda: defaultdict(int))
+    ins = defaultdict(lambda: defaultdict(float))
     used = 0
     for ri, read in enumerate(reads):
         qual = qualities[ri] if qualities is not None else None
@@ -62,51 +63,83 @@ def build_pileup(contig, reads, k, qualities=None):
             continue
         used += 1
         start, ops, qual = res
-        for t, jj, base, read_pos in ops:
+        i = 0
+        while i < len(ops):
+            t, jj, base, read_pos = ops[i]
+            if t == "I":
+                anchor = jj
+                inserted = []
+                weights = []
+                while i < len(ops) and ops[i][0] == "I" and ops[i][1] == anchor:
+                    _, _, inserted_base, inserted_pos = ops[i]
+                    weight = 1.0
+                    if qual is not None and inserted_pos is not None:
+                        q = max(0, ord(qual[inserted_pos]) - 33)
+                        weight = max(0.01, 1 - 10 ** (-q / 10))
+                    inserted.append(inserted_base)
+                    weights.append(weight)
+                    i += 1
+                ins[start + anchor]["".join(inserted)] += sum(weights) / len(weights)
+                continue
             pos = start + jj
             weight = 1.0
             if qual is not None and read_pos is not None:
                 q = max(0, ord(qual[read_pos]) - 33)
                 weight = max(0.01, 1 - 10 ** (-q / 10))
-            if t == "I":
-                ins[pos][base] += weight
-            elif 0 <= pos < len(contig):
+            if 0 <= pos < len(contig):
                 counts[pos][base] += weight
+            i += 1
     return counts, ins, used
 
 def build_consensus(contig, counts, ins):
     out = []
+    def insertion_for(anchor, denominator_pos):
+        alleles = ins.get(anchor)
+        if not alleles or not 0 <= denominator_pos < len(counts):
+            return ""
+        allele, support = max(alleles.items(), key=lambda item: item[1])
+        total = sum(counts[denominator_pos].values())
+        return allele if support > total / 2 else ""
+
+    prefix = insertion_for(-1, 0)
+    if prefix:
+        out.append(prefix)
     for p, base in enumerate(contig):
         c = counts[p]
         total = sum(c.values())
-        if total == 0:
-            out.append(base)
-            continue
-        best = max(c, key=c.get)
+        best = max(c, key=lambda b: (c[b], b == base)) if total else base
         if best != "-":
             out.append(best)
-        if p in ins:
-            b, cnt = max(ins[p].items(), key=lambda x: x[1])
-            if cnt > total / 2:
-                out.append(b)
+        insertion = insertion_for(p, p)
+        if insertion:
+            out.append(insertion)
     return "".join(out)
 
 def edit_distance_banded(a, b, band=60):
+    """Llogarit edit distance global ne nje brez me rreshta rreshqites per kursim memorie."""
     n, m = len(a), len(b)
     band = max(band, abs(n - m))
-    INF = 10 ** 9
-    prev = {j: j for j in range(0, min(m, band) + 1)}
+    inf = n + m + 1
+    prev_lo = 0
+    prev_hi = min(m, band)
+    prev = list(range(prev_hi + 1))
     for i in range(1, n + 1):
-        cur = {}
-        for j in range(max(0, i - band), min(m, i + band) + 1):
-            best = prev.get(j, INF) + 1
-            if j > 0:
-                best = min(best,
-                           prev.get(j - 1, INF) + (a[i - 1] != b[j - 1]),
-                           cur.get(j - 1, INF) + 1)
-            cur[j] = best
-        prev = cur
-    return prev.get(m, INF)
+        lo = max(0, i - band)
+        hi = min(m, i + band)
+        cur = [inf] * (hi - lo + 1)
+        for j in range(lo, hi + 1):
+            best = inf
+            if prev_lo <= j <= prev_hi:
+                best = prev[j - prev_lo] + 1
+            if j > 0 and prev_lo <= j - 1 <= prev_hi:
+                best = min(best, prev[j - 1 - prev_lo] + (a[i - 1] != b[j - 1]))
+            if j > lo:
+                best = min(best, cur[j - 1 - lo] + 1)
+            cur[j - lo] = best
+        prev, prev_lo, prev_hi = cur, lo, hi
+    if not prev_lo <= m <= prev_hi:
+        return inf
+    return prev[m - prev_lo]
 
 def distance_to_genome(seq, genome):
     return min(edit_distance_banded(seq, genome),
@@ -128,7 +161,7 @@ if __name__ == "__main__":
     counts, ins, used = build_pileup(draft, reads, k)
     corrected = build_consensus(draft, counts, ins)
 
-    print("Reads te shtrira mbi contig:", used, "nga", len(reads))
+    print("Reads te rreshtuara mbi contig:", used, "nga", len(reads))
     print("Mbulimi mesatar:", round(sum(sum(c.values()) for c in counts) / len(draft), 1))
     print("Gjatesia draft / e korrigjuar:", len(draft), "/", len(corrected))
     d1 = distance_to_genome(draft, genome)

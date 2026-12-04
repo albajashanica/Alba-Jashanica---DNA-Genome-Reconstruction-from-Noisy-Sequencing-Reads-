@@ -6,6 +6,7 @@ import argparse
 import tracemalloc
 import os
 import ctypes
+import random
 
 from simulator import random_genome, simulate_reads, reverse_complement
 from indexing import build_oriented_reads, build_kmer_index
@@ -22,7 +23,7 @@ def reset_peak():
 
 
 def process_peak_memory_mb():
-    """Return the process peak working set without tracing every allocation."""
+    """Kthen memorien kulmore te procesit pa gjurmuar cdo alokim."""
     if os.name == "nt":
         from ctypes import wintypes
         class Counters(ctypes.Structure):
@@ -54,11 +55,26 @@ def process_peak_memory_mb():
 
 def run_size(num_reads, coverage=30, read_len=100, k=12, error_rate=0.01,
              do_consensus=True, var_limit=1200):
+    if num_reads <= 0:
+        raise ValueError("num_reads duhet te jete pozitiv")
+    if coverage <= 0:
+        raise ValueError("coverage duhet te jete pozitiv")
+    if read_len <= 0:
+        raise ValueError("read_len duhet te jete pozitiv")
+    if k <= 0:
+        raise ValueError("k duhet te jete pozitiv")
+    if k > read_len:
+        raise ValueError("k nuk mund te jete me i madh se read_len")
+    if not 0 <= error_rate <= 1:
+        raise ValueError("error_rate duhet te jete nga 0 deri ne 1")
+    if var_limit < 0:
+        raise ValueError("var_limit nuk mund te jete negativ")
     trace_memory = num_reads <= 10000
     if trace_memory:
         tracemalloc.start()
-    genome_len = num_reads * read_len // coverage
-    reference = random_genome(genome_len)
+    genome_len = max(read_len, num_reads * read_len // coverage)
+    rng = random.Random(42)
+    reference = random_genome(genome_len, rng=rng)
 
 
     total_mut = genome_len // 300
@@ -70,7 +86,7 @@ def run_size(num_reads, coverage=30, read_len=100, k=12, error_rate=0.01,
     else:
         sample, truth = reference, []
 
-    reads = simulate_reads(sample, num_reads, read_len, error_rate)
+    reads = simulate_reads(sample, num_reads, read_len, error_rate, rng=rng)
 
     t0 = time.perf_counter()
 
@@ -86,6 +102,8 @@ def run_size(num_reads, coverage=30, read_len=100, k=12, error_rate=0.01,
 
     graph = build_graph(overlaps)
     contigs = greedy_assemble(oriented, graph)
+    if not contigs:
+        raise ValueError("Nuk u montua asnje contig; kontrollo madhesine dhe parametrat")
     t4 = time.perf_counter()
 
     used, corrected = None, None
@@ -127,6 +145,15 @@ def run_size(num_reads, coverage=30, read_len=100, k=12, error_rate=0.01,
 
     n = len(oriented)
     longest = max(len(c) for c in contigs)
+    sorted_lengths = sorted((len(c) for c in contigs), reverse=True)
+    half = sum(sorted_lengths) / 2
+    cumulative = 0
+    n50 = 0
+    for length in sorted_lengths:
+        cumulative += length
+        if cumulative >= half:
+            n50 = length
+            break
     t_total = t5 - t0
     return {
         "reads": num_reads,
@@ -135,6 +162,7 @@ def run_size(num_reads, coverage=30, read_len=100, k=12, error_rate=0.01,
         "candidates": len(candidates),
         "overlaps": len(overlaps),
         "contigs": len(contigs),
+        "n50": n50,
         "longest_pct": round(100 * longest / genome_len, 1),
         "total_contig_bases_pct": round(100 * sum(map(len, contigs)) / genome_len, 1),
         "reads_used_pct": round(100 * used / num_reads, 1) if used is not None else None,
@@ -176,8 +204,8 @@ def analyze_scaling(results):
     reads = [r["reads"] for r in results]
     print("\n=== Analiza e shkallezimit (pershtatje y ~ n^alpha) ===")
     series = [
-        ("Krahasime naive", "naive"),
-        ("Kandidate me index", "candidates"),
+        ("Krahasime naive teorike", "naive"),
+        ("Kandidate me indeks", "candidates"),
         ("Koha (s)", "t_total"),
         ("Memoria (MB)", "memory_mb"),
     ]
@@ -187,10 +215,10 @@ def analyze_scaling(results):
         if fit:
             fits[key] = fit
             print(f"{label:<22} alpha = {fit[1]:.2f}")
-    print("(alpha ~ 1 = rritje lineare, alpha ~ 2 = kuadratike)")
+    print("(alpha ~ 1 nenkupton rritje lineare; alpha ~ 2 rritje kuadratike)")
 
     if "t_total" in fits and "memory_mb" in fits:
-        print("\nEkstrapolim (jo matje reale, bazuar ne pershtatjen e mesiperm):")
+        print("\nEkstrapolim (vleresim, jo matje reale):")
         for target in (500_000, 1_000_000):
             t = fits["t_total"][0] * target ** fits["t_total"][1]
             m = fits["memory_mb"][0] * target ** fits["memory_mb"][1]
@@ -198,25 +226,25 @@ def analyze_scaling(results):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Vleresim i scalability te rindertimit te genomit")
+    ap = argparse.ArgumentParser(description="Vlereson shkallezueshmerine e rindertimit te genomit")
     ap.add_argument("sizes", nargs="*", type=int,
-                    help="numri i reads per secilin test (default: 300 ... 19200)")
+                    help="numri i reads per secilin test (parazgjedhja: 300 ... 19200)")
     ap.add_argument("--coverage", type=int, default=30)
     ap.add_argument("--read-len", type=int, default=100)
     ap.add_argument("--k", type=int, default=12)
     ap.add_argument("--error-rate", type=float, default=0.01)
     ap.add_argument("--var-limit", type=int, default=1200,
-                    help="detektimi i variantave ekzekutohet vetem deri ne kete numer reads")
+                    help="zbulimi i varianteve kryhet vetem deri ne kete numer reads")
     ap.add_argument("--no-consensus", action="store_true",
-                    help="kapercen consensus dhe variant detection")
+                    help="kapercen consensus-in dhe zbulimin e varianteve")
     ap.add_argument("--out", default="scalability_results.csv")
     ap.add_argument("--append", action="store_true",
-                    help="shto madhësi të reja në CSV ekzistuese pa fshirë rezultatet")
+                    help="shton madhesi te reja ne CSV ekzistuese")
     args = ap.parse_args()
 
     sizes = args.sizes or [300, 600, 1200, 2400, 4800, 9600, 19200]
     results = []
-    print("reads   genomi   naive        kandidate  overlap   max%    bases%   perdorur%  "
+    print("reads   genomi   naive        kandidate overlap-e me i gjati% baza% perdorur%  "
           "koha(s)   ms/read  mem(MB)", flush=True)
 
     append_existing = args.append and os.path.exists(args.out) and os.path.getsize(args.out) > 0
@@ -227,7 +255,13 @@ def main():
                          do_consensus=not args.no_consensus, var_limit=args.var_limit)
             results.append(r)
             if w is None:
-                w = csv.DictWriter(f, fieldnames=list(r.keys()))
+                fields = list(r.keys())
+                if append_existing:
+                    with open(args.out, newline="") as existing_file:
+                        existing_fields = next(csv.reader(existing_file), [])
+                    if existing_fields != fields:
+                        raise ValueError("Header-i i CSV ekzistues nuk perputhet me rezultatet e reja")
+                w = csv.DictWriter(f, fieldnames=fields)
                 if not append_existing:
                     w.writeheader()
             w.writerow(r)
@@ -239,8 +273,8 @@ def main():
                   f"{r['t_total']:<9} {r['ms_per_read']:<8} {r['memory_mb']}", flush=True)
             if r["variants_found"] is not None:
                 print(f"        variante: {r['variants_correct']}/{r['mutations_true']} te sakta, "
-                      f"{r['false_alarms']} alarme te rreme, {r['missed']} te humbura, "
-                      f"saktesia={r['accuracy']}, koha variant={r['t_variants']}s", flush=True)
+                      f"{r['false_alarms']} pozitive te rreme, {r['missed']} te humbura, "
+                      f"saktesia={r['accuracy']}, koha e varianteve={r['t_variants']}s", flush=True)
 
     print("U ruajt:", args.out)
 

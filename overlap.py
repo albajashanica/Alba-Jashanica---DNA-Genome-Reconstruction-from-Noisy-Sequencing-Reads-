@@ -7,7 +7,7 @@ def find_candidates_with_offset(oriented, index, k, min_shared=3, max_neighbors=
     for a, (read_a, _, seq_a) in enumerate(oriented):
         votes = defaultdict(int)
         for pos_a in range(len(seq_a) - k + 1):
-            for b, pos_b in index[seq_a[pos_a:pos_a + k]]:
+            for b, pos_b in index.get(seq_a[pos_a:pos_a + k], ()):
                 if b != a and oriented[b][0] != read_a and pos_a >= pos_b:
                     votes[(b, pos_a - pos_b)] += 1
         best = {}
@@ -55,6 +55,12 @@ def banded_overlap(a_suffix, b, band=5, max_edits=None):
 
 
 def verify_candidates(oriented, candidates, min_overlap=30, max_error=0.08, k=12):
+    if min_overlap <= 0:
+        raise ValueError("min_overlap duhet te jete pozitiv")
+    if k <= 0:
+        raise ValueError("k duhet te jete pozitiv")
+    if not 0 <= max_error <= 1:
+        raise ValueError("max_error duhet te jete nga 0 deri ne 1")
     overlaps = []
     for (a, b), candidate in candidates.items():
         if isinstance(candidate, tuple):
@@ -99,9 +105,9 @@ if __name__ == "__main__":
     overlaps = verify_candidates(oriented, candidates)
 
     print("Kandidate:", len(candidates))
-    print("Overlap te pranuar:", len(overlaps))
+    print("Overlap-e te pranuara:", len(overlaps))
     if overlaps:
         avg_len = sum(o[2] for o in overlaps) / len(overlaps)
         avg_q = sum(1 - o[3] for o in overlaps) / len(overlaps)
-        print("Gjatesia mesatare e overlap:", round(avg_len, 1))
-        print("Cilesia mesatare (1 - error rate):", round(avg_q, 3))
+        print("Gjatesia mesatare e overlap-it:", round(avg_len, 1))
+        print("Cilesia mesatare (1 - norma e gabimit):", round(avg_q, 3))

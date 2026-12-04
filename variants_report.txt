@@ -1,4 +1,4 @@
-lloji	pozicioni	baza_ref	baza_re	reads_variant	reads_ref
+lloji	pozicioni_0_based	baza_ref	baza_alternative	reads_variant	reads_ref
 DEL	156	A	-	12	0
 SUB	252	T	A	11	1
 INS	367	-	A	8	0

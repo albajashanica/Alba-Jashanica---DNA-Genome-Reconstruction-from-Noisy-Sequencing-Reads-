@@ -5,26 +5,54 @@ from assembler import build_graph, greedy_assemble
 from consensus import build_pileup, build_consensus, edit_distance_banded
 from mutations import mutate_genome, align_to_reference, merge_events, evaluate
 
-def variant_support(variant, reference, reads, flank=12):
+def variant_support(variant, reference, reads, flank=12, index=None, oriented=None, k=12):
     kind, p, ref_allele, alt_allele = variant
     end = p + len(ref_allele)
     ref_win = reference[p - flank:end + flank]
     alt_win = reference[p - flank:p] + alt_allele + reference[end:end + flank]
+
+    if index is None or oriented is None:
+        ref_support = alt_support = 0
+        for read in reads:
+            both = (read, reverse_complement(read))
+            if any(ref_win in seq for seq in both):
+                ref_support += 1
+            if any(alt_win in seq for seq in both):
+                alt_support += 1
+        return alt_support, ref_support
+
+    # Perdore indeksin k-mer per te pare reads qe kane nje ankorim anesor.
+    candidates = set()
+    for anchor in (ref_win[:k], ref_win[-k:]):
+        if len(anchor) != k:
+            continue
+        hits = index.get(anchor, ())
+        if hits:
+            candidates.update(node_id // 2 for node_id, _ in hits)
+            break
+
+    if not candidates:
+        # Ankorimet e perseritura mund te mungojne ne indeks; kontrollo te gjitha reads.
+        candidates = range(len(reads))
+
     ref_support = alt_support = 0
-    for r in reads:
-        both = (r, reverse_complement(r))
-        if any(ref_win in s for s in both):
+    for read_id in candidates:
+        forward = oriented[read_id * 2][2] if oriented is not None else reads[read_id]
+        reverse = oriented[read_id * 2 + 1][2] if oriented is not None else reverse_complement(reads[read_id])
+        if ref_win in forward or ref_win in reverse:
             ref_support += 1
-        if any(alt_win in s for s in both):
+        if alt_win in forward or alt_win in reverse:
             alt_support += 1
     return alt_support, ref_support
 
-def filter_variants(variants, reference, reads, min_alt=3):
+
+def filter_variants(variants, reference, reads, min_alt=3, index=None, oriented=None, k=12):
     rows = []
-    for v in variants:
-        alt_s, ref_s = variant_support(v, reference, reads)
+    for variant in variants:
+        alt_s, ref_s = variant_support(
+            variant, reference, reads, index=index, oriented=oriented, k=k)
         passed = alt_s >= min_alt and alt_s > ref_s
-        rows.append((v, alt_s, ref_s, passed))
+        rows.append((variant, alt_s, ref_s, passed))
     return rows
 
 if __name__ == "__main__":
@@ -51,14 +79,14 @@ if __name__ == "__main__":
     detected = [e for e in events if edge <= e[1] <= len(reference) - edge]
 
     rows = filter_variants(detected, reference, reads)
-    print("Variant | reads me variantin | reads me referencen | rezultati")
+    print("Varianti | reads qe mbeshtesin variantin | reads qe mbeshtesin referencen | rezultati")
     for v, a, r, ok in rows:
-        print(v, "|", a, "|", r, "|", "PASS" if ok else "FILTERED")
+        print(v, "|", a, "|", r, "|", "KALON" if ok else "FILTROHET")
 
     final = [v for v, a, r, ok in rows if ok]
     tp, fp, fn = evaluate(final, truth)
-    print("Para filtrit: variante =", len(detected))
-    print("Pas filtrit:  variante =", len(final))
-    print("Te sakta:", tp, "| Alarme te rreme:", fp, "| Te humbura:", fn)
-    print("Precision:", round(tp / max(1, len(final)), 3))
-    print("Recall:", round(tp / max(1, len(truth)), 3))
+    print("Para filtrimit: variante =", len(detected))
+    print("Pas filtrimit: variante =", len(final))
+    print("Te sakta:", tp, "| Pozitive te rreme:", fp, "| Te humbura:", fn)
+    print("Precizioni:", round(tp / max(1, len(final)), 3))
+    print("Ndjeshmeria:", round(tp / max(1, len(truth)), 3))

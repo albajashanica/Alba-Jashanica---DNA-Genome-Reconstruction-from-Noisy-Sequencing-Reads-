@@ -9,15 +9,15 @@ def build_oriented_reads(reads):
     return oriented
 
 def build_kmer_index(oriented, k, max_occurrences=200):
-    """Build an inverted index, omitting highly repetitive k-mers.
+    """Nderton indeks te permbysur dhe heq k-mer-at qe perseriten shpesh.
 
-    Common k-mers create enormous candidate lists and usually occur in repeats
-    that cannot uniquely place a read. Skipping those buckets bounds candidate
-    generation; callers can raise max_occurrences when repeat sensitivity is
-    more important than speed.
+    K-mer-at e zakonshem krijojne lista shume te medha kandidatesh dhe shpesh
+    gjenden ne perseritje ku pozicioni i read-it nuk percaktohet ne menyre unike.
+    Heqja e ketyre grupeve kufizon gjenerimin e kandidateve; kufiri mund te rritet
+    kur zbulimi i perseritjeve ka me shume rendesi se shpejtesia.
     """
     if k < 1:
-        raise ValueError("k must be positive")
+        raise ValueError("k duhet te jete pozitiv")
     index = defaultdict(list)
     for node_id, (_, _, seq) in enumerate(oriented):
         for pos in range(len(seq) - k + 1):
@@ -29,7 +29,7 @@ def find_candidates(oriented, index, k, min_shared=3):
     for a, (read_a, _, seq_a) in enumerate(oriented):
         shared = defaultdict(int)
         for pos_a in range(len(seq_a) - k + 1):
-            for b, pos_b in index[seq_a[pos_a:pos_a + k]]:
+            for b, pos_b in index.get(seq_a[pos_a:pos_a + k], ()):
                 if oriented[b][0] != read_a and pos_a >= pos_b:
                     shared[b] += 1
         for b, count in shared.items():
@@ -48,6 +48,6 @@ if __name__ == "__main__":
 
     n = len(oriented)
     print("Nyje (reads x 2 orientime):", n)
-    print("K-mers unike ne index:", len(index))
+    print("K-mer-a unike ne indeks:", len(index))
     print("Krahasime ne menyren naive:", n * (n - 1))
-    print("Kandidate me index:", len(candidates))
+    print("Kandidate me indeks:", len(candidates))
