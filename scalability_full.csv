@@ -1,6 +1,0 @@
-reads,genome_len,naive,candidates,overlaps,contigs,longest_pct,total_contig_bases_pct,reads_used_pct,t_index,t_cand,t_verify,t_graph,t_consensus,t_total,ms_per_read,memory_mb,mutations_true,variants_found,variants_correct,false_alarms,missed,accuracy,t_variants,mem_variants_mb
-300,1000,359400,16030,13244,8,99.9,256.6,100.0,0.07,0.29,2.47,0.02,0.65,3.5,11.7,10.3,3,3,3,0,0,0.992,1.39,10.2
-600,2000,1438800,31302,25642,17,100.5,263.1,95.8,0.13,0.61,5.11,0.05,1.47,7.37,12.3,20.2,6,6,6,0,0,0.9995,3.88,20
-1200,4000,5757600,61471,50251,42,100.0,297.7,96.4,0.37,1.52,9.73,0.08,2.78,14.48,12.1,40.1,13,13,13,0,0,0.9975,7.42,39.9
-
-

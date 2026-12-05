@@ -11,11 +11,29 @@ def build_graph(overlaps):
 def greedy_assemble(oriented, graph):
     n = len(oriented)
     indeg = [0] * n
+    incoming = [[] for _ in range(n)]
     for a, nbrs in graph.items():
-        for b in nbrs:
+        for b, (weight, ov_len) in nbrs.items():
             indeg[b] += 1
+            incoming[b].append((a, weight, ov_len))
 
-    used = [False] * n
+    # Suppress reads fully contained in a longer read. For equal-length
+    # duplicates retain the lower-index representative deterministically.
+    contained = [False] * n
+    for a, nbrs in graph.items():
+        seq_a = oriented[a][2]
+        for b, (_, ov_len) in nbrs.items():
+            seq_b = oriented[b][2]
+            if ov_len >= len(seq_b) and (
+                len(seq_a) > len(seq_b)
+                or (len(seq_a) == len(seq_b) and oriented[a][0] < oriented[b][0])
+            ):
+                contained[b] = True
+
+    used = contained[:]
+    for node, is_contained in enumerate(contained):
+        if is_contained:
+            used[node ^ 1] = True
     contigs = []
     for start in sorted(range(n), key=lambda x: indeg[x]):
         if used[start]:
@@ -35,6 +53,23 @@ def greedy_assemble(oriented, graph):
             contig += oriented[best][2][best_ov:]
             used[best] = used[best ^ 1] = True
             cur = best
+
+        # Extend from the left using the best unused incoming overlap.
+        cur = start
+        prefix = ""
+        while True:
+            best, best_w, best_ov = None, -1, 0
+            for a, weight, ov_len in incoming[cur]:
+                if used[a] or len(oriented[a][2]) - ov_len < 1:
+                    continue
+                if weight > best_w:
+                    best, best_w, best_ov = a, weight, ov_len
+            if best is None:
+                break
+            prefix = oriented[best][2][:-best_ov] + prefix
+            used[best] = used[best ^ 1] = True
+            cur = best
+        contig = prefix + contig
         contigs.append(contig)
     return contigs
 

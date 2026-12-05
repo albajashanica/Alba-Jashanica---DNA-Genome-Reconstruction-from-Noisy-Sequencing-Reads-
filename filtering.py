@@ -21,7 +21,7 @@ def variant_support(variant, reference, reads, flank=12, index=None, oriented=No
                 alt_support += 1
         return alt_support, ref_support
 
-    # Perdore indeksin k-mer per te pare reads qe kane nje ankorim anesor.
+    # Perdore te dy ankorat e reference per te gjetur reads rreth variantit.
     candidates = set()
     for anchor in (ref_win[:k], ref_win[-k:]):
         if len(anchor) != k:
@@ -29,7 +29,6 @@ def variant_support(variant, reference, reads, flank=12, index=None, oriented=No
         hits = index.get(anchor, ())
         if hits:
             candidates.update(node_id // 2 for node_id, _ in hits)
-            break
 
     if not candidates:
         # Ankorimet e perseritura mund te mungojne ne indeks; kontrollo te gjitha reads.

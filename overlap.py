@@ -3,6 +3,14 @@ from simulator import random_genome, simulate_reads
 from indexing import build_oriented_reads, build_kmer_index
 
 def find_candidates_with_offset(oriented, index, k, min_shared=3, max_neighbors=None):
+    if k <= 0:
+        raise ValueError("k duhet te jete pozitiv")
+    if min_shared <= 0:
+        raise ValueError("min_shared duhet te jete pozitiv")
+    if max_neighbors is not None and max_neighbors < 0:
+        raise ValueError("max_neighbors duhet te jete zero, pozitiv ose None")
+    if max_neighbors == 0:
+        max_neighbors = None
     candidates = {}
     for a, (read_a, _, seq_a) in enumerate(oriented):
         votes = defaultdict(int)
@@ -63,21 +71,12 @@ def verify_candidates(oriented, candidates, min_overlap=30, max_error=0.08, k=12
         raise ValueError("max_error duhet te jete nga 0 deri ne 1")
     overlaps = []
     for (a, b), candidate in candidates.items():
-        if isinstance(candidate, tuple):
-            off, seed_votes = candidate
-        else:
-            off, seed_votes = candidate, None
+        off = candidate[0] if isinstance(candidate, tuple) else candidate
         seq_a, seq_b = oriented[a][2], oriented[b][2]
         ov_len = min(len(seq_a) - off, len(seq_b))
         if ov_len < min_overlap:
             continue
         max_edits = int(ov_len * max_error)
-        
-        possible_seeds = max(0, ov_len - k + 1)
-        if seed_votes is not None and possible_seeds:
-            min_edits = max(0, (possible_seeds - seed_votes + k - 1) // k)
-            if min_edits > max_edits:
-                continue
         band = max(5, int(ov_len * max_error) + 2)
         
         hamming = sum(x != y for x, y in zip(seq_a[off:off + ov_len], seq_b[:ov_len]))

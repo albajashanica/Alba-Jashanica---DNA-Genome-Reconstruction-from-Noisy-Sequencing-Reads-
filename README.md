@@ -1,106 +1,167 @@
-Rindertimi i genomit te ADN-se nga reads te zhurmshme
-Rreth projektit
-Ky projekt rinderton nje sekuence ADN-je nga reads te shkurtra, te parenditura dhe me zhurme. Ai demonstron indeksimin me k-mer, zbulimin e overlap-eve, grafikun e overlap-eve, montimin greedy dhe korrigjimin me consensus. Projekti simulon gjithashtu mutacione dhe mat kohen e ekzekutimit dhe memorien per madhesi te ndryshme te dataset-it.
+# Rindërtimi i genomit të ADN-së nga reads të zhurmshme
 
-Projekti mbeshtet te dhena te simuluara dhe reads nga skedare FASTA ose FASTQ, perfshire skedaret .gz. Referenca FASTA eshte opsionale. Pa reference, programi raporton rezultatet e montimit, por nuk zbulon variante.
+## Përmbledhje
 
-Si punon
-Reads lexohen nga FASTA/FASTQ ose gjenerohen nga simulatori, i cili mund te shtoje gabime dhe orientime reverse-complement.
-Per secilin read indeksohen te dy orientimet me k-mer per te gjetur reads qe mund te mbivendosen.
-Overlap-et kandidate kontrollohen me edit distance per te vleresuar gjatesine dhe cilesine e tyre.
-Overlap-et e verifikuara behen lidhje me peshe ne graf. Montimi greedy zgjedh lidhjet e forta pa i perdorur reads me shume se nje here dhe pa krijuar cikle.
-Reads rreshtohen mbi contig-un kryesor. Consensus-i perdor mbeshtetjen me te forte te bazave per te prodhuar sekuencen e korrigjuar.
-Kur jepet referenca, sekuenca e rindertuar krahasohet me te per te gjetur dhe vleresuar zevendesime, inserime dhe fshirje.
-Skedaret
-Skedari	Pershkrimi
-main.py	Nis pipeline-in kryesor dhe raporton statistikat.
-simulator.py	Gjeneron genome, reads, orientime dhe gabime te simuluara.
-indexing.py	Krijon orientimet e reads dhe indeksin k-mer.
-overlap.py	Gjen reads kandidate dhe verifikon overlap-et.
-graph.py	Shembull i pavarur per statistikat e grafikut te overlap-eve.
-assembler.py	Nderton grafikun qe perdor pipeline-i dhe krijon contig-e me metoden greedy.
-consensus.py	Rreshton reads, nderton pileup dhe llogarit consensus-in.
-mutations.py	Simulon mutacione dhe krahason rindertimin me referencen.
-filtering.py	Filtron variantet sipas mbeshtetjes nga reads.
-scalability.py	Vlereson projektin per numra te ndryshem reads dhe ruan matjet ne CSV.
-plot_results.py	Krijon grafiket nga scalability_results.csv.
-reconstructed.fasta	Shembull i sekuences se rindertuar.
-variants_report.txt	Shembull i raportit te varianteve.
-scalability_results.csv	Matjet e ruajtura te shkallezueshmerise.
-scalability_full.csv	Matjet me consensus dhe metrikat e cilesise.
-scalability.png	Grafiku i shkallezueshmerise.
-Ekzekutimi i projektit
-Kerkohet Python 3. Nga dosja e projektit, ekzekuto pipeline-in kryesor:
+Ky projekt paraqet një metodë për rindërtimin e sekuencës së ADN-së nga reads të shkurtra, të parenditura dhe me gabime. Pipeline-i përdor indeksim me k-mer për të kufizuar krahasimet, verifikon overlap-et me edit distance, ndërton graf të drejtuar me pesha dhe monton reads me një algoritëm greedy. Më pas krijon consensus për korrigjimin e gabimeve dhe, kur jepet një sekuencë reference, raporton variante të mundshme.
 
+Implementimi është projekt demonstrues për vlerësimin e algoritmeve të përpunimit të sekuencave. Rezultatet varen nga mbulimi, parametrat, përsëritjet në genom dhe cilësia e reads. Montimi greedy u zgjodh sepse është i thjeshtë dhe praktik për grafet e këtij projekti; ai zgjedh lidhjen më të fortë lokale dhe nuk bën kërkim global me kthim pas. Optimizimi i saktë i një rruge me peshë në graf mund të kërkojë zgjidhje të problemit NP-vështirë të rrugës Hamiltoniane. Prandaj montimi greedy është kompromis i shpejtësisë, jo garanci për montimin optimal.
+
+## Metoda
+
+1. **Indeksimi dhe kandidatët:** `indexing.py` krijon orientimet forward dhe reverse-complement të reads dhe i indekson me k-mer. `overlap.py` përdor k-mer-at e përbashkët për të votuar çiftet dhe offset-et që mund të mbivendosen.
+2. **Verifikimi i overlap-eve:** Kandidatët krahasohen me mospërputhje Hamming kur është e mjaftueshme; përndryshe përdoret edit distance në brez. Kjo lejon gabime pa llogaritur edit distance të plotë për çdo çift reads-esh.
+3. **Grafi dhe montimi:** Reads paraqiten si nyje të orientuara. Overlap-et e verifikuara bëhen lidhje të drejtuara, të peshuara sipas gjatësisë dhe cilësisë. Montimi greedy zgjedh lidhje të forta, zgjeron në të dy drejtimet dhe heq reads që provohen plotësisht të përmbajtura në një read më të gjatë.
+4. **Consensus-i:** Reads rreshtohen mbi contig-un kryesor. Mbështetja e bazave përdoret për të korrigjuar zëvendësime, inserime dhe fshirje. Për FASTQ, cilësitë e bazave peshojnë votat.
+5. **Zbulimi i varianteve:** Contig-et e montuara orientohen dhe krahasohen lokalisht me referencën duke përdorur ankora k-mer. Variantet e gjetura filtrohen sipas mbështetjes së reads dhe klasifikohen si zëvendësime, inserime ose fshirje. Contig-et pa ankora të përdorshme nuk përfshihen në krahasimin me referencën.
+
+## Ekzekutimi
+
+Kërkohet Python 3. Ekzekutimi parazgjedhës përdor 100,000 reads dhe një genom sintetik prej 333,333 bazash.
+
+```bash
 python main.py
-Per nje demonstrim te shpejte:
+```
+
+Për një provë më të vogël:
 
 ```bash
 python main.py --genome-len 5000 --reads 1500
 ```
 
-Per te ndryshuar parametrat, per shembull:
+Parametrat kryesorë mund të ndryshohen nga komanda:
 
-python main.py --genome-len 333333 --reads 100000 --read-len 100 --error-rate 0.01 --k 12 --min-overlap 30 --max-error 0.08
-Vlerat e parazgjedhura perdorin 100,000 reads dhe genom prej 333,333 bazash. Programi shfaq fazen aktive, kufizon kandidatet ne 20 fqinje per read dhe çaktivizon tracemalloc per dataset-et e medha. Kufiri i fqinjeve zvogelon madhesine e grafikut, por mund te humbase lidhje ne rajone te perseritura.
+```bash
+python main.py --genome-len 333333 --reads 100000 --read-len 100 --error-rate 0.01 --k 12 --min-overlap 30 --max-error 0.08 --max-neighbors 20
+```
 
-Kufiri mund te ndryshohet me `--max-neighbors 40`; `--max-neighbors 0` i mban te gjithe fqinjet kandidate. Raporti shfaq kohen e indeksimit, gjenerimit te kandidateve, verifikimit, montimit, consensus-it dhe krahasimit me referencen. Kur ka reference, krahasimi kryhet ne dritaren e gjetur me ankora k-mer. Mbulimi i contig-ut kryesor dhe identiteti i sekuences ne dritaren e krahasuar jane metrika te ndara.
+Programi mbështet reads FASTA ose FASTQ, përfshirë skedarët `.gz`. Cilësitë FASTQ peshojnë votat në consensus. Referenca është opsionale; pa të, nuk llogaritet saktësia ndaj referencës dhe nuk raportohen variante. Ekzekutimi parazgjedhës me 100,000 reads kërkon shumë kohë dhe memorie; për kontroll të shpejtë përdor shembullin e vogël më sipër.
 
-Per te montuar reads nga FASTA ose FASTQ. Nese jepet FASTQ, quality scores peshojne votat e bazave gjate consensus-it:
-
-python main.py --reads-file reads.fastq --k 15 --min-overlap 40 --max-error 0.08
-Per te raportuar variantet kundrejt nje reference FASTA:
-
+```bash
 python main.py --reads-file reads.fastq --reference reference.fasta --k 15 --min-overlap 40 --max-error 0.08
-Reads me simbole jashte A/C/G/T hiqen nga hyrja. Per shume reads ose referenca te gjata, zgjidh k dhe pragjet sipas gjatesise se reads dhe mbulimit.
+```
 
-Programi shtyp raportin dhe ruan te gjitha contig-et te reconstructed.fasta; contig-u i pare eshte consensus-i i korrigjuar. Variantet ruhen te variants_report.txt dhe vleresohen kundrejt contig-ut kryesor.
+Për simulimin e reads me gjatësi të ndryshme, dublikime dhe mbulim të përqendruar:
 
-Vleresimi i shkallezueshmerise
-Per te matur indeksimin, gjenerimin e kandidateve, verifikimin e overlap-eve dhe montimin:
+```bash
+python main.py --genome-len 5000 --reads 1500 --len-jitter 20 --dup-prob 0.05 --hot-fraction 0.2
+```
 
-python -u scalability.py 25000 50000 100000 --no-consensus --out scalability_results.csv
-Kjo komande mat 25,000, 50,000 dhe 100,000 reads. Matja e kohes fillon pas simulimit te genomit dhe reads, prandaj nuk perfshin gjenerimin e inputit. --no-consensus kapercen consensus-in dhe zbulimin e varianteve, prandaj kolonat perkatese ne CSV mbeten bosh. Krahasimet naive ne CSV jane numer teorik; kandidatet jane numri i gjeneruar nga indeksi. Testi me 200,000 reads nuk eshte kryer; kostoja e tij duhet paraqitur si vleresim, jo si rezultat eksperimental. Koha dhe memoria varen nga kompjuteri.
+Daljet ruhen në `reconstructed.fasta` dhe `variants_report.txt`. Skedarët e përfshirë në projekt janë gjeneruar me komandën e provës 5,000 bp / 1,500 reads më sipër. Raporti përfshin numrin e reads të rreshtuara në contig-un kryesor, kandidatët, overlap-et, gjatësitë, saktësinë kur ka referencë, variantet, kohën dhe memorien. Mbulimi kundrejt referencës është bashkimi i intervaleve të contig-eve që u orientuan me ankora; saktësia/edit distance llogaritet lokalisht për contig-un kryesor. Vetëm contig-u kryesor korrigjohet me consensus.
 
-Matjet me consensus dhe vleresimin e varianteve jane ruajtur te scalability_full.csv. Per t'i perseritur:
+Testet e shpejta, përfshirë FASTQ dhe konsensus me cilësi, mund të ekzekutohen me:
 
-python -u scalability.py 300 600 1200 --var-limit 1200 --out scalability_full.csv
-Reads	Reads te rreshtuara (%)	Saktesia kundrejt mostres	Mutacione te sakta / te verteta	Pozitive te rreme	Te humbura	Koha e pipeline-it (s)	Memoria (MB)
-300	100.0	0.9920	3 / 3	0	0	3.50	10.3
-600	95.8	0.9995	6 / 6	0	0	7.37	20.2
-1,200	96.4	0.9975	13 / 13	0	0	14.48	40.1
-Koha e pipeline-it mat indeksimin, gjenerimin e kandidateve, verifikimin, montimin dhe consensus-in; nuk perfshin simulimin e genomit dhe reads. Variantet llogariten deri ne --var-limit. Matjet e vogla perdorin tracemalloc, ndersa testet mbi 10,000 reads perdorin memorien kulmore te procesit, prandaj vlerat e memories nuk jane plotesisht te krahasueshme. Indeksi heq k-mer-at qe shfaqen mbi 200 here, gje qe mund te ule ndjeshmerine ne rajone shume te perseritura.
+```bash
+python -m unittest -v
+```
 
-Matjet e perfshira ne projekt
-Reads	Kandidate	Overlap-e	Contig-u me i gjate	Koha (s)	Memoria kulmore (MB)
-25,000	1,302,892	1,046,215	56.0%	368.03	744.7
-50,000	2,697,710	2,092,990	79.5%	541.17	1,287.6
-100,000	5,553,648	4,177,526	99.8%	1,031.69	2,138.1
-Keto matje perdorin --no-consensus; koha nuk perfshin simulimin, consensus-in apo zbulimin e varianteve. Ato jane marre pa kufirin prej 20 fqinjesh qe perdor main.py; scalability.py merr parasysh te gjithe kandidatet qe gjen indeksi. Memoria per dataset-et e medha eshte kulmi i procesit dhe mund te perfshije kulmin e arritur ne testet e meparshme ne te njejtin proces; per krahasim te pavarur, ekzekuto secilen madhesi vecmas. total_contig_bases_pct mbi 100% tregon se contig-et e vogla permbajne fragmente te mbivendosura ose te dyfishuara; nuk eshte vleresim i gjatesise se genomit. Metrika permbledhese ketu eshte gjatesia e contig-ut me te gjate. CSV-te e ruajtura jane nga ekzekutimet e meparshme; kodi i tanishem shton edhe N50 ne ekzekutimet e ardhshme. Mos nxirr perfundim per shkallezim sublinear nga vetem tri pika matjeje.
+## Vlerësimi i shkallëzueshmërisë
 
-Rezultati 100,000 reads i raportuar me pare kishte 93.7% reads te perdorura ne contig-un kryesor, 317,442 baza te rindertuara ndaj references 333,333 (rreth 95.2% e gjatesise), identitet 0.9522, 11/11 variante te futura te zbuluara, kohe 152,527.14 s dhe memorie kulmore 12,925.27 MB. Ky eshte rezultat i dhene nga ekzekutimi ne Kaggle para rregullimit te krahasimit me reference; nuk eshte riekzekutuar pas ndryshimit te kodit dhe nuk duhet paraqitur si rezultat i versionit te ri. Ekzekutimi 100,000 reads ne `scalability_results.csv` eshte tjeter test, pa consensus.
+Benchmark-et e shkallëzueshmërisë duhen krahasuar vetëm kur kanë të njëjtin konfigurim consensus-i. Për grafikun, krijo një seri të pastër pa consensus:
 
-Ne proven lokale pas ndryshimeve, `python main.py --genome-len 5000 --reads 5000` perfundoi ne 122.02 s: 2,991 baza consensus, 59.9% mbulim, identitet 0.9868, dhe 6/11 mutacione te futura u gjeten. Prandaj kjo prove e vogel nuk konfirmon 11/11 dhe tregon se montimi greedy mund te humbase mbulim edhe me mbulim te larte te reads. Prova me 1,500 reads ne genom 5,000 bp krahasoi kufirin: 20 fqinje dha 97.7% reads te perdorura, 47 contig-e dhe 42.86 s; 40 dha 97.1%, 38 contig-e dhe 61.57 s; pa kufi dha 92.3%, 37 contig-e dhe 68.09 s. Te treja arriten 100% mbulim ne kete prove sintetike, ndaj 20 u la si parazgjedhje per rezultat me te mire perdorimi dhe kohe. Ky rezultat i vogel nuk garanton te njejtin rend ne 30k/100k reads. Prova me `--len-jitter 20 --dup-prob 0.05 --hot-fraction 0.2` ne 1,500 reads perfundoi ne 28.64 s: 93.7% reads te perdorura, 98.1% mbulim, identitet 0.9931 dhe 11/11 mutacione te gjetura. Prova `python repeats_test.py --genome-len 9000 --reads 2700` prodhoi 81 contig-e; me i gjati ishte 5,764 baza. Kjo tregon fragmentim, por contig-u me i gjate ende perfshin pjese te perseritjes, ndaj nuk verteton zgjidhje te sakte te lokuseve te perseritura. Keto jane prova sintetike te vogla; nuk garantojne te njejten sjellje ne dataset-e me te medha.
+```bash
+python -u scalability.py 300 --no-consensus --out scalability_no_consensus.csv
+python -u scalability.py 1200 --no-consensus --out scalability_no_consensus.csv --append
+python -u scalability.py 10000 --no-consensus --out scalability_no_consensus.csv --append
+python -u scalability.py 50000 --no-consensus --out scalability_no_consensus.csv --append
+python -u scalability.py 100000 --no-consensus --out scalability_no_consensus.csv --append
+python -u scalability.py 200000 --no-consensus --out scalability_no_consensus.csv --append
+python -u scalability.py 300000 --no-consensus --out scalability_no_consensus.csv --append
+python plot_results.py --input scalability_no_consensus.csv --output scalability.png
+```
 
-Per te krijuar grafikun nga scalability_results.csv:
+Kjo mat indeksimin, kandidatët, verifikimin e overlap-eve dhe montimin. Nuk mat consensus-in, zbulimin e varianteve ose saktësinë ndaj referencës. Për vlerësim të saktësisë dhe varianteve përdor ekzekutimin me consensus në dataset-e më të vogla:
 
-python plot_results.py
-Skripti lexon scalability_results.csv dhe ruan scalability.png. Per te grafikuar nje CSV tjeter, vendose ate me kete emer para ekzekutimit te skriptit.
+```bash
+python -u scalability.py 300 600 1200 --var-limit 1200 --out scalability_with_consensus.csv
+```
 
-Rezultatet e raportuara
-Pipeline-i raporton numrin e reads te rreshtuara ne contig-un kryesor, kandidatet dhe overlap-et e verifikuara, cilesine mesatare te overlap-eve, gjatesine e rindertimit, edit distance-in, saktesine kundrejt mostres se simuluar, variantet e zbuluara, kohen e ekzekutimit dhe memorien kulmore. Ky numer reads nuk do te thote qe secili read eshte perfshire ne montimin e te gjitha contig-eve.
+Mos bashko rreshta me dhe pa consensus në të njëjtin krahasim kohe. `plot_results.py` refuzon CSV të përziera dhe raporton alfat empirike vetëm kur ka të paktën gjashtë madhësi. `scalability.py` përdor memorien kulmore të procesit për të gjitha madhësitë; ekzekuto secilën madhësi në proces të veçantë për të krahasuar memorien. Përshkruaje rritjen e kandidatëve si nën-kuadratike vetëm nëse alpha i matur është nën 2. Këto matje sintetike nuk garantojnë të njëjtën prirje në dataset-e të tjera.
 
-Pozicionet e varianteve ne variants_report.txt numerohen duke filluar nga 0, ne perputhje me indeksimin e vargjeve ne Python.
+Për matjen e plotë 300,000 reads (mund të kërkojë shumë RAM dhe kohë, ndaj ekzekutoje në Kaggle me burime të mjaftueshme):
 
-Kerkesat dhe zbatimi
-| Kerkesa | Skedari / metoda | Gjendja |
-|---|---|---|
-| Indeksim dhe gjenerim kandidatësh | `indexing.py`, `overlap.py` | Zbatohet me indeks k-mer; krahasimet ulen ndjeshem kundrejt numrit teorik n^2. |
-| Overlap i perafert dhe graf | `overlap.py`, `assembler.py` | Edit distance ne brez dhe graf i drejtuar me pesha. |
-| Rindertim dhe korrigjim gabimesh | `assembler.py`, `consensus.py` | Montim greedy dhe consensus; testet tregojne se mbulimi mund te jete i ulet. |
-| Mutacione / variante | `mutations.py`, `filtering.py` | Krahasim me reference dhe numerim TP/FP/FN; kerkon reference. |
-| Shkallezueshmeri, kohe, memorie | `scalability.py` | Matje te ruajtura deri ne 100k pa consensus; N50 perfshihet ne ekzekutimet e ardhshme. |
-| Reads me orientime, gjatesi e mbulim te ndryshem | `simulator.py` | Reverse-complement mbulohet; simulatori tani mundeson edhe dublikime, jitter gjatesie dhe rajon me mbulim te larte. |
+```bash
+python -u main.py --genome-len 1000000 --reads 300000
+```
 
-Kufizime
-Montimi greedy eshte heuristik dhe mund te mos zgjidhe sakte rajonet e perseritura ose overlap-et e paqarta. Prova lokale 5k konfirmon kete rrezik (59.9% mbulim dhe 6/11 variante), ndaj mos e paraqit projektin sikur garanton rindertim te plote. Perseritjet 300 bp jane me te gjata se reads 100 bp dhe mund te krijojne contig-e te ndara. Kufiri `--max-neighbors` mund te humbase lidhje; k-mer-at qe shfaqen mbi 200 here hiqen nga indeksi. Inputet FASTA/FASTQ lexohen me gjatesi te ndryshme, por reads qe permbajne simbole jashte A/C/G/T hidhen poshte ne heshtje; referencat me N nuk mbeshteten mire. Variantet nuk raportohen pa reference. Matjet e ruajtura deri ne 100,000 reads perdorin `--no-consensus`, ndaj nuk vertetojne cilesine e rindertimit ne ate shkalle. `indexing.find_candidates` eshte implementim i hershem i paperdorur; `graph.py` eshte shembull i pavarur, ndersa pipeline perdor `assembler.py`. Rezultatet varen nga parametrat dhe mbulimi. Projekti eshte demonstrues dhe nuk eshte mjet i validuar per perdorim klinik.
+Koha 2–3 orë nuk është e garantuar nga kodi; mos shto pritje ose punë artificiale. Koha varet nga pajisja dhe algoritmi.
+
+Benchmark-u pa consensus u ekzekutua në Kaggle për gjashtë madhësi reads, secila në proces të veçantë. Rezultatet 300–200,000 reads dhe parametrat janë:
+
+`scalability_no_consensus.csv` përmban përmbledhjen e këtyre matjeve nga dalja e notebook-ut. Kohët e fazave nuk shfaqeshin në screenshot dhe janë lënë bosh; përdor CSV-në origjinale të shkarkuar nga Kaggle nëse duhen edhe ato fusha.
+
+| Reads | Genomi | Kandidatë | Overlap-e | Contig-e | N50 | Contig-u më i gjatë¹ | Koha | Memoria kulmore |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 300 | 1,000 bp | 16,038 | 13,236 | 7 | 997 bp | 99.7% | 2.67 s | 140.7 MB |
+| 1,200 | 4,000 bp | 61,465 | 50,232 | 32 | 3,995 bp | 99.9% | 9.61 s | 140.7 MB |
+| 10,000 | 33,333 bp | 517,594 | 418,698 | 196 | 33,408 bp | 100.2% | 84.81 s | 420.5 MB |
+| 50,000 | 166,666 bp | 2,695,179 | 2,093,012 | 1,016 | 34,932 bp | 79.3% | 430.45 s | 1,986.4 MB |
+| 100,000 | 333,333 bp | 5,571,122 | 4,178,021 | 2,085 | 86,955 bp | 64.9% | 878.53 s | 3,956.1 MB |
+| 200,000 | 666,666 bp | 11,976,138 | 8,355,689 | 3,999 | 154,392 bp | 76.8% | 1,902.13 s | 8,257.4 MB |
+
+Koha e matur 1,902.13 s për 200,000 reads është rreth 31.7 minuta. Analiza e Kaggle për gjashtë pikat dha alpha 1.02 për kandidatët, 1.01 për kohën dhe 0.65 për memorien. Kandidatët u rritën nën-kuadratikisht në këtë interval të matur. Benchmark-u pa consensus për 300,000 reads nuk është kryer; mos e paraqit si rezultat.
+
+¹ Përqindja krahason contig-un më të gjatë me gjatësinë e genomit; nuk është mbulim i bazave unike. Përqindja e bazave në contig-e kaloi 100% në disa madhësi për shkak të fragmenteve të mbivendosura ose të përsëritura.
+
+Koha e `scalability.py` nis pas krijimit të genomit dhe reads. Në `main.py` raportohen veçmas koha e përgatitjes së inputit, koha e pipeline-it dhe koha totale.
+
+Ekzekutimi i plotë me consensus u krye në Kaggle me `python -u main.py --genome-len 1000000 --reads 300000`. Ai zgjati 3,882.59 s (rreth 64.7 minuta) dhe përdori 10,735.97 MB memorie kulmore. U gjetën 11,907,960 kandidatë dhe 11,035,091 overlap-e. Montimi prodhoi 8,165 contig-e, me gjithsej 2,164,022 baza; contig-u kryesor ishte 561,567 bp. Consensus-i i contig-ut kryesor përfshiu 165,075/300,000 reads (55.0%). Mbulimi 100% është bashkimi i intervaleve të contig-eve, jo një sekuencë e vetme. Edit distance 68 dhe saktësia 0.9999 vlejnë për contig-un kryesor në dritaren lokale. Në simulimin sintetik u gjetën 11/11 mutacionet e futura pa pozitive të rreme. Ky ekzekutim përfundoi më shpejt se 2–3 orë; koha nuk duhet zgjatur artificialisht.
+
+Skedarët `reconstructed.fasta` dhe `variants_report.txt` në këtë projekt janë nga prova e vogël lokale (`python -u main.py --genome-len 5000 --reads 1500`), jo nga ekzekutimi 300k në Kaggle. Për dorëzim, zëvendësoji me skedarët që Kaggle krijoi gjatë ekzekutimit 300k, nëse dëshiron t’i paraqesësh si rezultat të tij.
+
+### Si duhen interpretuar metrikat
+
+- `Reads të rreshtuara në contig-un kryesor (consensus)` numëron reads që mund të rreshtohen mbi contig-un më të gjatë të draftit. Nuk numëron reads të montuara vetëm në contig-e të tjera, prandaj nuk duhet paraqitur si përqindje e reads që gjenden diku në montim.
+- `candidate_comparisons` është numri i çifteve të orientuara që kalojnë indeksimin, jo numri i të gjitha krahasimeve të mundshme të reads origjinale. Krahasimi naiv i raportuar është kufiri teorik mbi nyjet e orientuara.
+- Pa referencë të njohur, saktësia dhe edit distance ndaj sekuencës origjinale nuk mund të maten për reads reale. Në simulim, projekti e njeh sekuencën e vërtetë dhe mund t'i llogarisë.
+- Edit distance dhe identiteti ndaj referencës në `main.py` llogariten për contig-un kryesor brenda dritares ku ai ankorohet. Mbulimi i referencës llogaritet nga intervalet e contig-eve të ankoruara. Këto janë matje të veçanta dhe nuk duhen ngatërruar me një rindërtim të plotë të genomit.
+- Variacionet raportohen vetëm kur jepet referencë; filtrimi i tyre përdor mbështetjen e reads. Pa referencë, dallimi mes mutacionit biologjik dhe gabimit të sekuencimit nuk përcaktohet nga të dhënat e vetme.
+- Për krahasime të drejta, përdor të njëjtat parametra dhe konfigurim consensus-i në të gjitha madhësitë e dataset-it. Ruaj komandën, versionin e kodit, CSV-në e re dhe konfigurimin e makinës. Mos i përziej matjet me consensus me ato pa consensus ose matjet `tracemalloc` me memorien kulmore të procesit.
+
+Montimi greedy zgjeron contig-et në të dy drejtimet dhe heq reads që provohen plotësisht të përmbajtura, por prapë zgjedh lidhjen më të fortë lokalisht dhe nuk zgjidh në mënyrë globale degëzimet ose përsëritjet. Reads të zhurmshme mund të pengojnë zbulimin e përmbajtjes. Nuk garanton zgjidhje optimale dhe mund të lërë shumë contig-e. Consensus-i kryhet vetëm për contig-un kryesor; kjo mund të kufizojë korrigjimin e fragmenteve më të vogla. Për punë të ardhshme: zgjidhja e degëzimeve me mbështetje/coverage, consensus për contig-et e tjera dhe verifikim paralel i kandidatëve. Rezultatet sintetike nuk garantojnë rindërtim biologjik pa gabime.
+
+## Analiza e parametrave dhe përsëritjeve
+
+Për të krahasuar `k`, gjatësinë minimale të overlap-it dhe normën e lejuar të gabimeve në të njëjtin skenar:
+
+```bash
+python parameter_sweep.py --reads 300 --ks 12 --min-overlaps 25 30 --max-overlap-errors 0.05 0.08 --out overlap_parameter_sweep.csv
+```
+
+Komanda provon kombinimet e dhëna dhe ruan parametrat bashkë me rezultatet në CSV. Për të krahasuar vetëm `k`:
+
+```bash
+python parameter_sweep.py --reads 1200 --ks 10 12 14 16 --out parameter_sweep.csv
+```
+
+Benchmark-i i parametrave është eksperimental dhe sintetik; një konfigurim më i mirë në një provë nuk provohet optimal për dataset-e të tjera.
+
+Për të vlerësuar montimin në prani të përsëritjeve:
+
+```bash
+python repeats_test.py --genome-len 9000 --reads 2700
+```
+
+`repeats_test.py` demonstron kufizimin, jo zgjidhjen e përsëritjeve. Në ekzekutimin historik me 2,700 reads dhe genom 9,000 bp u krijuan 81 contig-e, ndërsa contig-u më i gjatë ishte 5,764 bp. Reads 100 bp nuk përcaktojnë në mënyrë unike përsëritjet 300 bp; montimi greedy mund të fragmentohet ose të zgjedhë degë të gabuar. Projekti nuk pretendon zgjidhje të plotë të përsëritjeve.
+
+## Skedarët kryesorë
+
+| Skedari | Përshkrimi |
+|---|---|
+| `main.py` | Pipeline-i kryesor, parametrat dhe raportimi. |
+| `simulator.py` | Gjenerimi i genomit dhe reads sintetike, përfshirë gabimet dhe orientimin reverse-complement. |
+| `indexing.py`, `overlap.py` | Indeksi k-mer, gjenerimi i kandidatëve dhe verifikimi i overlap-eve. |
+| `assembler.py`, `consensus.py` | Grafi, montimi greedy dhe consensus-i. |
+| `mutations.py`, `filtering.py` | Simulimi, zbulimi dhe filtrimi i varianteve. |
+| `scalability.py`, `parameter_sweep.py`, `repeats_test.py` | Matjet e shkallëzueshmërisë, krahasimi i parametrave dhe prova me përsëritje. |
+| `plot_results.py`, `test_pipeline.py` | Grafiku i shkallëzueshmërisë dhe testet automatike, përfshirë FASTQ. |
+| `scalability_no_consensus.csv`, `scalability_with_consensus.csv`, `parameter_sweep.csv`, `overlap_parameter_sweep.csv` | Rezultate benchmark-u; çdo CSV dokumenton konfigurimin e matur. |
+| `reconstructed.fasta`, `variants_report.txt` | Shembuj të daljes së rindërtimit dhe raportit të varianteve. |
+| `graph.py` | Demonstrim i pavarur i grafit të overlap-eve. |
+
+`graph.py` përmban një demonstrim të pavarur të statistikave të grafit; pipeline-i kryesor ndërton grafikun dhe monton contig-et në `assembler.py`.
+
+## Kufizime
+
+Montimi greedy është heuristik dhe mund të prodhojë contig-e të shumta, mbivendosje ose mbulim jo të plotë. Rajonet e përsëritura mund të jenë të paqarta kur reads janë më të shkurtra se përsëritja. Përjashtimi i k-mer-ave që shfaqen mbi 200 herë kufizon numrin e kandidatëve, por mund të ulë ndjeshmërinë në rajone të përsëritura. Contig-et përveç atij kryesor nuk korrigjohen me consensus, ndaj variantet në to mund të mos raportohen me të njëjtën besueshmëri. Parametrat `k`, gjatësia minimale e overlap-it, norma e lejuar e gabimit dhe kufiri i fqinjëve ndikojnë në saktësi, kohë dhe memorie.
+
+Reads që përmbajnë simbole jashtë A/C/G/T filtrohen. Referencat që përmbajnë baza të paqarta, si N, nuk mbështeten plotësisht. Rezultatet e simulimit janë të dobishme për vlerësim algoritmik, por nuk përbëjnë validim biologjik ose klinik.

@@ -8,7 +8,9 @@ from indexing import build_oriented_reads, build_kmer_index
 from overlap import find_candidates_with_offset, verify_candidates
 from assembler import build_graph, greedy_assemble
 from consensus import build_pileup, build_consensus, edit_distance_banded
-from mutations import mutate_genome, align_to_reference, merge_events, evaluate
+from mutations import (
+    mutate_genome, mutation_counts_for_length, align_to_reference, merge_events, evaluate,
+)
 from filtering import filter_variants
 
 
@@ -99,12 +101,12 @@ def read_sequences(path, return_qualities=False):
 
 
 def orient_to_reference(sequence, reference, k=21, step=100):
-    """Zgjedh vargun me pika k-mer; kur ka paqartesi perdor edit distance."""
+    """Zgjedh orientimin nga ankorat k-mer pa rreshtuar me gjithe reference."""
     if len(sequence) < k or len(reference) < k:
         reverse = reverse_complement(sequence)
-        if edit_distance_banded(reverse, reference) < edit_distance_banded(sequence, reference):
-            return reverse
-        return sequence
+        forward_hit = reference.find(sequence)
+        reverse_hit = reference.find(reverse)
+        return reverse if reverse_hit >= 0 and (forward_hit < 0 or reverse_hit < forward_hit) else sequence
 
     reverse = reverse_complement(sequence)
     positions = list(range(0, len(sequence) - k + 1, step))
@@ -114,15 +116,9 @@ def orient_to_reference(sequence, reference, k=21, step=100):
 
     forward_hits = sum(reference.find(sequence[pos:pos + k]) >= 0 for pos in positions)
     reverse_hits = sum(reference.find(reverse[pos:pos + k]) >= 0 for pos in positions)
-    if abs(forward_hits - reverse_hits) > max(2, int(max(forward_hits, reverse_hits) * 0.1)):
-        return sequence if forward_hits > reverse_hits else reverse
-
-    if len(sequence) > 50000:
-        return sequence if forward_hits >= reverse_hits else reverse
-
-    if edit_distance_banded(reverse, reference) < edit_distance_banded(sequence, reference):
-        return reverse
-    return sequence
+    # Ne barazim mbahet orientimi fillestar; rreshtimi global me genom te plote
+    # mund te kthehet ne O(n*m) kur contig-u eshte shume me i shkurter.
+    return reverse if reverse_hits > forward_hits else sequence
 
 
 def locate_on_reference(sequence, reference, k=21, step=200):
@@ -135,9 +131,14 @@ def locate_on_reference(sequence, reference, k=21, step=200):
     if not positions or positions[-1] != last:
         positions.append(last)
     for pos in positions:
-        hit = reference.find(sequence[pos:pos + k])
-        if hit >= 0:
+        mer = sequence[pos:pos + k]
+        hit = reference.find(mer)
+        # Merr disa kopje te nje ankore, por kufizon perseritjet shume te medha.
+        copies = 0
+        while hit >= 0 and copies < 20:
             diagonals.append(hit - pos)
+            copies += 1
+            hit = reference.find(mer, hit + 1)
     if not diagonals:
         return None
     median = sorted(diagonals)[len(diagonals) // 2]
@@ -153,8 +154,8 @@ def run_pipeline(genome_len=333333, num_reads=100000, read_len=100, error_rate=0
                  len_jitter=0, dup_prob=0.0, hot_fraction=0.0):
     if genome_len <= 0:
         raise ValueError("genome_len duhet te jete pozitiv")
-    if num_reads < 0:
-        raise ValueError("num_reads nuk mund te jete negativ")
+    if num_reads <= 0:
+        raise ValueError("num_reads duhet te jete pozitiv")
     if read_len <= 0:
         raise ValueError("read_len duhet te jete pozitiv")
     if not 0 <= error_rate <= 1:
@@ -182,7 +183,8 @@ def run_pipeline(genome_len=333333, num_reads=100000, read_len=100, error_rate=0
     if simulated:
         rng = random.Random(42)
         reference = random_genome(genome_len, rng=rng)
-        sample, truth = mutate_genome(reference)
+        mutation_counts = mutation_counts_for_length(genome_len)
+        sample, truth = mutate_genome(reference, *mutation_counts)
         reads = simulate_reads(sample, num_reads, read_len, error_rate, rng=rng,
                                len_jitter=len_jitter, dup_prob=dup_prob,
                                hot_fraction=hot_fraction)
@@ -190,13 +192,19 @@ def run_pipeline(genome_len=333333, num_reads=100000, read_len=100, error_rate=0
     else:
         reads, qualities = read_sequences(reads_path, return_qualities=True)
         reference = read_sequences(reference_path)[0] if reference_path else None
+    if k > max(map(len, reads)):
+        raise ValueError("k nuk mund te jete me i madh se read-i me i gjate")
+
+    input_elapsed = time.perf_counter() - t0
+    pipeline_t0 = time.perf_counter()
 
     print(f"[1/6] Po indeksohen {len(reads):,} reads...", flush=True)
     oriented = build_oriented_reads(reads)
     index = build_kmer_index(oriented, k)
-    phase = time.perf_counter(); timings["indexing_s"] = phase - t0
+    phase = time.perf_counter(); timings["indexing_s"] = phase - pipeline_t0
     print("[2/6] Po gjenerohen kandidatet...", flush=True)
-    candidates = find_candidates_with_offset(oriented, index, k, max_neighbors=max_neighbors)
+    candidates = find_candidates_with_offset(
+        oriented, index, k, max_neighbors=None if max_neighbors == 0 else max_neighbors)
     phase2 = time.perf_counter(); timings["candidates_s"] = phase2 - phase
     print(f"[3/6] Po verifikohen {len(candidates):,} kandidatet...", flush=True)
     overlaps = verify_candidates(oriented, candidates, min_overlap, max_overlap_error, k=k)
@@ -213,34 +221,75 @@ def run_pipeline(genome_len=333333, num_reads=100000, read_len=100, error_rate=0
     corrected = build_consensus(draft, counts, ins)
     phase5 = time.perf_counter(); timings["consensus_s"] = phase5 - phase4
 
+    output_contigs = [corrected] + contigs[1:]
     final_rows = []
     ed_sample = ed_ref = accuracy = accuracy_ref = None
     tp = fp = fn = None
     coverage_pct = None
     if reference is not None:
         print("[6/6] Po krahasohet me referencen dhe po raportohen variantet...", flush=True)
-        corrected = orient_to_reference(corrected, reference)
-        span = locate_on_reference(corrected, reference)
-        if span is None:
-            raise ValueError("Contig-u nuk u gjet mbi referencë me ankorat k-mer")
-        lo, hi = span
+        coverage_intervals = []
+        detected_events = set()
+        primary_events = None
+        primary_window = None
+        primary_span = None
         pad = 30
-        wlo, whi = max(0, lo - pad), min(len(reference), hi + pad)
-        window = reference[wlo:whi]
-        local_events = merge_events(align_to_reference(corrected, window))
-        events = [(kind, pos + wlo, ref, alt) for kind, pos, ref, alt in local_events]
-        margin = pad + 15
-        detected = [e for e in events if wlo + margin <= e[1] < whi - margin]
-        rows = filter_variants(detected, reference, reads, index=index, oriented=oriented, k=k)
+
+        for contig_index, sequence in enumerate(output_contigs):
+            sequence = orient_to_reference(sequence, reference)
+            output_contigs[contig_index] = sequence
+            if contig_index == 0:
+                corrected = sequence
+            span = locate_on_reference(sequence, reference)
+            if span is None:
+                if contig_index == 0:
+                    raise ValueError("Contig-u kryesor nuk u gjet mbi referencë me ankora k-mer")
+                continue
+
+            lo, hi = span
+            coverage_intervals.append(span)
+            wlo, whi = max(0, lo - pad), min(len(reference), hi + pad)
+            window = reference[wlo:whi]
+            local_events = merge_events(align_to_reference(sequence, window))
+            events = [(kind, pos + wlo, ref, alt) for kind, pos, ref, alt in local_events]
+            margin = pad + 15
+            detected_events.update(
+                event for event in events
+                if wlo + margin <= event[1] < whi - margin
+            )
+            if contig_index == 0:
+                primary_events = events
+                primary_window = window
+                primary_span = span
+
+        if primary_events is None or primary_window is None or primary_span is None:
+            raise ValueError("Contig-u nuk u gjet mbi referencë me ankorat k-mer")
+
+        detected = sorted(detected_events, key=lambda event: (event[1], event[0], event[2], event[3]))
+        rows = filter_variants(
+            detected, reference, reads, index=index, oriented=oriented, k=k)
         final_rows = [r for r in rows if r[3]]
-        ed_ref = sum(len(alt) if kind == "INS" else len(ref) if kind == "DEL" else 1
-                     for kind, _, ref, alt in events)
-        accuracy_ref = round(1 - ed_ref / max(1, len(window)), 4)
-        coverage_pct = round(100 * (hi - lo) / max(1, len(reference)), 1)
+        ed_ref = sum(
+            len(alt) if kind == "INS" else len(ref) if kind == "DEL" else 1
+            for kind, _, ref, alt in primary_events
+        )
+        accuracy_ref = round(1 - ed_ref / max(1, len(primary_window)), 4)
+        merged_intervals = []
+        for start, end in sorted(coverage_intervals):
+            if merged_intervals and start <= merged_intervals[-1][1]:
+                merged_intervals[-1] = (
+                    merged_intervals[-1][0], max(merged_intervals[-1][1], end))
+            else:
+                merged_intervals.append((start, end))
+        covered_bases = sum(end - start for start, end in merged_intervals)
+        coverage_pct = round(100 * covered_bases / max(1, len(reference)), 1)
         if simulated:
-            sample_window = sample[wlo:min(len(sample), whi)]
-            ed_sample = edit_distance_banded(corrected, sample_window)
-            accuracy = round(1 - ed_sample / max(1, len(sample_window)), 4)
+            sample_span = locate_on_reference(corrected, sample)
+            if sample_span is not None:
+                sample_lo, sample_hi = sample_span
+                sample_window = sample[max(0, sample_lo - pad):min(len(sample), sample_hi + pad)]
+                ed_sample = edit_distance_banded(corrected, sample_window)
+                accuracy = round(1 - ed_sample / max(1, len(sample_window)), 4)
             tp, fp, fn = evaluate([r[0] for r in final_rows], truth)
         timings["reference_s"] = time.perf_counter() - phase5
     else:
@@ -267,10 +316,14 @@ def run_pipeline(genome_len=333333, num_reads=100000, read_len=100, error_rate=0
         "edit_distance_reference": ed_ref, "accuracy_reference": accuracy_ref,
         "mutations_inserted": len(truth) if simulated else None,
         "mutations_correct": tp, "false_alarms": fp, "missed": fn,
-        "time_s": round(elapsed, 2), "peak_memory_mb": round(peak, 2) if peak is not None else None,
+        "input_time_s": round(input_elapsed, 2),
+        "time_s": round(elapsed, 2), "pipeline_time_s": round(elapsed - input_elapsed, 2),
+        "peak_memory_mb": round(peak, 2) if peak is not None else None,
+        "memory_method": ("tracemalloc (alokimet Python)" if trace_memory
+                          else "memoria kulmore e procesit"),
+        "variants_reported": len(final_rows),
         "reference_available": reference is not None,
     }
-    output_contigs = [corrected] + contigs[1:]
     return corrected, final_rows, stats, output_contigs
 
 
@@ -289,7 +342,7 @@ def save_outputs(corrected, final_rows, contigs=None):
 
 def print_report(s):
     print("====== RAPORTI I RINDERTIMIT ======")
-    print(f"Reads te rreshtuara ne contig-un kryesor: {s['reads_used']} / {s['reads_total']} ({s['pct_reads_used']}%)")
+    print(f"Reads te rreshtuara ne contig-un kryesor (consensus): {s['reads_used']} / {s['reads_total']} ({s['pct_reads_used']}%)")
     print(f"Nyje ne graf (2 orientime):     {s['nodes']}")
     print(f"Krahasime naive (n^2):          {s['naive_comparisons']}")
     print(f"Krahasime kandidate (indeks):   {s['candidate_comparisons']}")
@@ -301,21 +354,27 @@ def print_report(s):
     print(f"Bazat gjithsej ne contig-e:     {s['assembled_bases']}")
     print(f"Edit distance kundrejt mostres: {s['edit_distance_sample']}")
     print(f"Saktesia kundrejt mostres:      {s['accuracy']}")
-    print(f"Edit distance kundrejt references: {s['edit_distance_reference']}")
-    print(f"Saktesia kundrejt references:   {s['accuracy_reference']}")
-    print(f"Mbulimi i genomit nga contig-u kryesor: {s['coverage_pct']}%")
+    print(f"Edit distance lokal kundrejt references: {s['edit_distance_reference']}")
+    print(f"Identiteti ne dritaren lokale te references: {s['accuracy_reference']}")
+    print(f"Mbulimi i references nga contig-et e rreshtuara: {s['coverage_pct']}%")
     for label, key in (("Indeksim", "indexing_s"), ("Kandidatë", "candidates_s"),
                        ("Verifikim", "verification_s"), ("Montim", "assembly_s"),
                        ("Consensus", "consensus_s"), ("Krahasim me referencën", "reference_s")):
         print(f"Koha - {label}: {s['timings'][key]} s")
-    print(f"Mutacione te futura:            {s['mutations_inserted']}")
-    print(f"Mutacione te zbuluara sakte:    {s['mutations_correct']}")
-    print(f"Pozitive te rreme / te humbura: {s['false_alarms']} / {s['missed']}")
-    if not s["reference_available"]:
+    if s["mutations_inserted"] is not None:
+        print(f"Mutacione te futura:            {s['mutations_inserted']}")
+        print(f"Mutacione te zbuluara sakte:    {s['mutations_correct']}")
+        print(f"Pozitive te rreme / te humbura: {s['false_alarms']} / {s['missed']}")
+    elif s["reference_available"]:
+        print(f"Variante te raportuara:         {s['variants_reported']}")
+    else:
         print("Variantet:                      nuk zbulohen pa reference")
     print(f"Koha e ekzekutimit:             {s['time_s']} s")
+    print(f"Koha e pipeline-it (pa input):  {s['pipeline_time_s']} s")
+    print(f"Koha e pergatitjes se inputit:  {s['input_time_s']} s")
     mem = s['peak_memory_mb']
-    print(f"Memoria kulmore (Python):       {mem} MB" if mem is not None else "Memoria kulmore:                nuk matet per dataset-e te medha")
+    print(f"Memoria kulmore ({s['memory_method']}): {mem} MB" if mem is not None
+          else "Memoria kulmore: nuk mund te matet ne kete platforme")
 
 
 if __name__ == "__main__":

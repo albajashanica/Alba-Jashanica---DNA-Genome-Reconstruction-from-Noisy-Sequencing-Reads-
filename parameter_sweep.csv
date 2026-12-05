@@ -1,0 +1,5 @@
+k,min_overlap,max_overlap_error,reads,genome_len,naive,candidates,overlaps,contigs,n50,longest_pct,total_contig_bases_pct,reads_used_pct,t_index,t_cand,t_verify,t_graph,t_consensus,t_total,ms_per_read,memory_mb,memory_method,mutations_true,variants_found,variants_correct,false_alarms,missed,variant_precision,variant_sensitivity,accuracy,t_variants,mem_variants_mb,consensus
+10,30,0.08,1200,4000,5757600,65525,50280,32,3998,100.0,191.2,98.8,0.25,3.66,37.15,0.14,9.51,50.7,42.3,50.7,process_peak,13,13,13,0,0,1.0,1.0,0.9975,2.21,,True
+12,30,0.08,1200,4000,5757600,61465,50232,32,3995,99.9,194.2,98.1,0.21,2.21,13.01,0.09,4.93,20.45,17.0,66.2,process_peak,13,13,13,0,0,1.0,1.0,0.9975,1.35,,True
+14,30,0.08,1200,4000,5757600,59586,50136,32,3996,99.9,198.0,97.1,0.21,1.53,12.71,0.07,5.91,20.42,17.0,66.8,process_peak,13,13,13,0,0,1.0,1.0,0.9975,1.58,,True
+16,30,0.08,1200,4000,5757600,57510,49761,29,3996,99.9,196.8,95.5,0.13,1.55,11.08,0.07,5.77,18.6,15.5,66.8,process_peak,13,13,13,0,0,1.0,1.0,0.9975,1.33,,True

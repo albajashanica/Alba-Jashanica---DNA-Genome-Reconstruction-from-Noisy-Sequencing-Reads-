@@ -3,7 +3,6 @@ import csv
 import math
 import time
 import argparse
-import tracemalloc
 import os
 import ctypes
 import random
@@ -15,11 +14,6 @@ from assembler import build_graph, greedy_assemble
 from consensus import build_pileup, build_consensus, edit_distance_banded
 from mutations import mutate_genome, align_to_reference, merge_events, evaluate
 from filtering import filter_variants
-
-
-def reset_peak():
-    if hasattr(tracemalloc, "reset_peak"):
-        tracemalloc.reset_peak()
 
 
 def process_peak_memory_mb():
@@ -54,7 +48,8 @@ def process_peak_memory_mb():
 
 
 def run_size(num_reads, coverage=30, read_len=100, k=12, error_rate=0.01,
-             do_consensus=True, var_limit=1200):
+             do_consensus=True, var_limit=1200, min_overlap=30,
+             max_overlap_error=0.08):
     if num_reads <= 0:
         raise ValueError("num_reads duhet te jete pozitiv")
     if coverage <= 0:
@@ -67,11 +62,12 @@ def run_size(num_reads, coverage=30, read_len=100, k=12, error_rate=0.01,
         raise ValueError("k nuk mund te jete me i madh se read_len")
     if not 0 <= error_rate <= 1:
         raise ValueError("error_rate duhet te jete nga 0 deri ne 1")
+    if min_overlap <= 0:
+        raise ValueError("min_overlap duhet te jete pozitiv")
+    if not 0 <= max_overlap_error <= 1:
+        raise ValueError("max_overlap_error duhet te jete nga 0 deri ne 1")
     if var_limit < 0:
         raise ValueError("var_limit nuk mund te jete negativ")
-    trace_memory = num_reads <= 10000
-    if trace_memory:
-        tracemalloc.start()
     genome_len = max(read_len, num_reads * read_len // coverage)
     rng = random.Random(42)
     reference = random_genome(genome_len, rng=rng)
@@ -97,7 +93,9 @@ def run_size(num_reads, coverage=30, read_len=100, k=12, error_rate=0.01,
     candidates = find_candidates_with_offset(oriented, index, k)
     t2 = time.perf_counter()
 
-    overlaps = verify_candidates(oriented, candidates, k=k)
+    overlaps = verify_candidates(
+        oriented, candidates, min_overlap=min_overlap,
+        max_error=max_overlap_error, k=k)
     t3 = time.perf_counter()
 
     graph = build_graph(overlaps)
@@ -112,12 +110,6 @@ def run_size(num_reads, coverage=30, read_len=100, k=12, error_rate=0.01,
         counts, ins, used = build_pileup(draft, reads, k)
         corrected = build_consensus(draft, counts, ins)
     t5 = time.perf_counter()
-
-    if trace_memory:
-        peak = tracemalloc.get_traced_memory()[1] / 1024 / 1024
-        reset_peak()
-    else:
-        peak = process_peak_memory_mb()
 
     tp = fp = fn = accuracy = ed_sample = None
     n_variants = None
@@ -138,11 +130,9 @@ def run_size(num_reads, coverage=30, read_len=100, k=12, error_rate=0.01,
         ed_sample = edit_distance_banded(corrected, sample)
         accuracy = round(1 - ed_sample / len(sample), 4)
         t_var = round(time.perf_counter() - tv0, 2)
-        if trace_memory:
-            mem_var = round(tracemalloc.get_traced_memory()[1] / 1024 / 1024, 1)
-    if trace_memory:
-        tracemalloc.stop()
-
+    # Read after optional variant evaluation. Use one memory metric at every
+    # dataset size; run each size in its own process for comparable peaks.
+    peak = process_peak_memory_mb()
     n = len(oriented)
     longest = max(len(c) for c in contigs)
     sorted_lengths = sorted((len(c) for c in contigs), reverse=True)
@@ -174,14 +164,22 @@ def run_size(num_reads, coverage=30, read_len=100, k=12, error_rate=0.01,
         "t_total": round(t_total, 2),
         "ms_per_read": round(1000 * t_total / num_reads, 1),
         "memory_mb": round(peak, 1),
+        "memory_method": "process_peak",
+        "min_overlap": min_overlap,
+        "max_overlap_error": max_overlap_error,
         "mutations_true": len(truth),
         "variants_found": n_variants,
         "variants_correct": tp,
         "false_alarms": fp,
         "missed": fn,
+        "variant_precision": (round(tp / (tp + fp), 4)
+                              if tp is not None and tp + fp > 0 else None),
+        "variant_sensitivity": (round(tp / (tp + fn), 4)
+                                if tp is not None and tp + fn > 0 else None),
         "accuracy": accuracy,
         "t_variants": t_var,
         "mem_variants_mb": mem_var,
+        "consensus": do_consensus,
     }
 
 
@@ -215,14 +213,8 @@ def analyze_scaling(results):
         if fit:
             fits[key] = fit
             print(f"{label:<22} alpha = {fit[1]:.2f}")
-    print("(alpha ~ 1 nenkupton rritje lineare; alpha ~ 2 rritje kuadratike)")
-
-    if "t_total" in fits and "memory_mb" in fits:
-        print("\nEkstrapolim (vleresim, jo matje reale):")
-        for target in (500_000, 1_000_000):
-            t = fits["t_total"][0] * target ** fits["t_total"][1]
-            m = fits["memory_mb"][0] * target ** fits["memory_mb"][1]
-            print(f"  {target:>8} reads -> koha ~ {t/60:.0f} min, memoria ~ {m/1024:.1f} GB")
+    print("Alpha permbledh pikat e matura; nuk garanton te njejtin shkallezim ne dataset-e te tjera.")
+    print("Nuk bëhet ekstrapolim kohe ose memorieje nga këto prova sintetike.")
 
 
 def main():
@@ -233,6 +225,8 @@ def main():
     ap.add_argument("--read-len", type=int, default=100)
     ap.add_argument("--k", type=int, default=12)
     ap.add_argument("--error-rate", type=float, default=0.01)
+    ap.add_argument("--min-overlap", type=int, default=30)
+    ap.add_argument("--max-overlap-error", type=float, default=0.08)
     ap.add_argument("--var-limit", type=int, default=1200,
                     help="zbulimi i varianteve kryhet vetem deri ne kete numer reads")
     ap.add_argument("--no-consensus", action="store_true",
@@ -244,7 +238,7 @@ def main():
 
     sizes = args.sizes or [300, 600, 1200, 2400, 4800, 9600, 19200]
     results = []
-    print("reads   genomi   naive        kandidate overlap-e me i gjati% baza% perdorur%  "
+    print("reads   genomi   naive        kandidate overlap-e contigs N50   me_i_gjati% baza% perdorur%  "
           "koha(s)   ms/read  mem(MB)", flush=True)
 
     append_existing = args.append and os.path.exists(args.out) and os.path.getsize(args.out) > 0
@@ -252,7 +246,9 @@ def main():
         w = None
         for size in sizes:
             r = run_size(size, args.coverage, args.read_len, args.k, args.error_rate,
-                         do_consensus=not args.no_consensus, var_limit=args.var_limit)
+                         do_consensus=not args.no_consensus, var_limit=args.var_limit,
+                         min_overlap=args.min_overlap,
+                         max_overlap_error=args.max_overlap_error)
             results.append(r)
             if w is None:
                 fields = list(r.keys())
@@ -269,16 +265,19 @@ def main():
 
             used = r["reads_used_pct"] if r["reads_used_pct"] is not None else "-"
             print(f"{r['reads']:<7} {r['genome_len']:<8} {r['naive']:<12} {r['candidates']:<10} "
-                  f"{r['overlaps']:<9} {r['longest_pct']:<7} {r['total_contig_bases_pct']:<8} {used:<10} "
+                  f"{r['overlaps']:<9} {r['contigs']:<6} {r['n50']:<5} {r['longest_pct']:<11} "
+                  f"{r['total_contig_bases_pct']:<8} {used:<10} "
                   f"{r['t_total']:<9} {r['ms_per_read']:<8} {r['memory_mb']}", flush=True)
             if r["variants_found"] is not None:
                 print(f"        variante: {r['variants_correct']}/{r['mutations_true']} te sakta, "
                       f"{r['false_alarms']} pozitive te rreme, {r['missed']} te humbura, "
+                      f"precision={r['variant_precision']}, "
+                      f"sensitivitet={r['variant_sensitivity']}, "
                       f"saktesia={r['accuracy']}, koha e varianteve={r['t_variants']}s", flush=True)
 
     print("U ruajt:", args.out)
 
-    if len(results) >= 3:
+    if len(results) >= 6:
         analyze_scaling(results)
 
 

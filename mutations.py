@@ -5,6 +5,27 @@ from overlap import find_candidates_with_offset, verify_candidates
 from assembler import build_graph, greedy_assemble
 from consensus import build_pileup, build_consensus, edit_distance_banded
 
+def mutation_counts_for_length(genome_length, n_sub=5, n_ins=3, n_del=3):
+    """Scale the default synthetic mutation mix to fit the spacing constraints."""
+    requested = {"SUB": n_sub, "INS": n_ins, "DEL": n_del}
+    if genome_length <= 0 or min(requested.values()) < 0:
+        raise ValueError("gjatesia duhet te jete pozitive dhe mutacionet jo negative")
+
+    requested_total = sum(requested.values())
+    if requested_total == 0 or genome_length < 120:
+        return 0, 0, 0
+
+    capacity = (genome_length - 120) // 60 + 1
+    total = min(requested_total, capacity)
+    exact = {kind: total * count / requested_total for kind, count in requested.items()}
+    counts = {kind: int(value) for kind, value in exact.items()}
+    remaining = total - sum(counts.values())
+    priority = sorted(requested, key=lambda kind: exact[kind] - counts[kind], reverse=True)
+    for kind in priority[:remaining]:
+        counts[kind] += 1
+    return counts["SUB"], counts["INS"], counts["DEL"]
+
+
 def mutate_genome(genome, n_sub=5, n_ins=3, n_del=3, seed=7):
     if min(n_sub, n_ins, n_del) < 0:
         raise ValueError("numri i mutacioneve nuk mund te jete negativ")
@@ -12,14 +33,14 @@ def mutate_genome(genome, n_sub=5, n_ins=3, n_del=3, seed=7):
     total = n_sub + n_ins + n_del
     if total and len(genome) < 120:
         raise ValueError("genomi duhet te kete te pakten 120 baza per mutacionet e simuluara")
-    capacity = (len(genome) - 120) // 60 + 1 if total else 0
+    lo, hi = 60, len(genome) - 60
+    span = hi - lo
+    capacity = span // 60 + 1 if total else 0
     if total > capacity:
         raise ValueError("ka shume mutacione per gjatesine e genomit dhe hapesiren minimale")
-    positions = []
-    while len(positions) < total:
-        p = rng.randint(60, len(genome) - 60)
-        if all(abs(p - q) >= 60 for q in positions):
-            positions.append(p)
+    slack = span - 60 * max(0, total - 1)
+    offsets = sorted(rng.randint(0, slack) for _ in range(total)) if total else []
+    positions = [lo + offset + i * 60 for i, offset in enumerate(offsets)]
     kinds = ["SUB"] * n_sub + ["INS"] * n_ins + ["DEL"] * n_del
     rng.shuffle(kinds)
     truth = []
@@ -116,7 +137,8 @@ def evaluate(detected, truth, tol=3):
         for idx, t in enumerate(truth):
             if idx in matched:
                 continue
-            if d[0] == t[0] and abs(d[1] - t[1]) <= tol and (d[0] != "SUB" or d[3] == t[3]):
+            if (d[0] == t[0] and abs(d[1] - t[1]) <= tol
+                    and d[2] == t[2] and d[3] == t[3]):
                 matched.add(idx)
                 tp += 1
                 break

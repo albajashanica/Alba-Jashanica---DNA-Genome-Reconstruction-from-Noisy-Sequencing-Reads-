@@ -1,2 +1,0 @@
-reads,genome_len,naive,candidates,overlaps,contigs,longest_pct,total_contig_bases_pct,reads_used_pct,t_index,t_cand,t_verify,t_graph,t_consensus,t_total,ms_per_read,memory_mb,mutations_true,variants_found,variants_correct,false_alarms,missed,accuracy,t_variants,mem_variants_mb
-1200,4000,5757600,61471,50251,42,100.0,297.7,96.4,0.59,2.03,11.5,0.08,4.3,18.5,15.4,43.5,13,12,12,0,1,0.9663,9.52,43.5

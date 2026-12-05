@@ -1,50 +1,111 @@
+import argparse
 import csv
+from collections import defaultdict
+
 import matplotlib.pyplot as plt
-
 from matplotlib.ticker import NullFormatter
+from scalability import analyze_scaling
 
-with open("scalability_results.csv") as f:
-    rows = list(csv.DictReader(f))
 
-reads = [int(r["reads"]) for r in rows]
-naive = [int(r["naive"]) for r in rows]
-cands = [int(r["candidates"]) for r in rows]
-time_s = [float(r["t_total"]) for r in rows]
-mem = [float(r["memory_mb"]) for r in rows]
+def load_results(path):
+    with open(path, newline="", encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    if not rows:
+        raise ValueError(f"Nuk u gjetën rezultate në {path}")
+    if "consensus" not in rows[0]:
+        raise ValueError("CSV-ja duhet të ketë kolonën 'consensus'; rigjenero benchmark-un")
 
-fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
+    modes = {row["consensus"].strip().lower() for row in rows}
+    if len(modes) != 1:
+        raise ValueError(
+            "Grafiku kërkon një CSV me të njëjtin konfigurim consensus për çdo madhësi. "
+            "Gjenero veçmas benchmark-un me ose pa --no-consensus."
+        )
+    memory_methods = {row.get("memory_method", "unknown") for row in rows}
+    if len(memory_methods) != 1:
+        raise ValueError(
+            "CSV-ja përmban metoda të ndryshme të memories; rigjenero benchmark-un "
+            "me versionin aktual të scalability.py."
+        )
+    return rows, modes.pop() == "true"
 
-axes[0].loglog(reads, naive, "o-", label="Krahasime naive teorike (n^2)")
-axes[0].loglog(reads, cands, "s-", label="Kandidate te gjeneruar nga indeksi k-mer")
-axes[0].set_title("Numri i krahasimeve")
-axes[0].set_xlabel("Numri i reads")
-axes[0].set_ylabel("Krahasime (shkalle logaritmike)")
-axes[0].legend()
-axes[0].grid(True, which="both", alpha=0.3)
 
-ideal_t = [time_s[0] * r / reads[0] for r in reads]
-axes[1].plot(reads, time_s, "o-", label="Koha e matur")
-axes[1].plot(reads, ideal_t, "--", label="Rritje lineare ideale")
-axes[1].set_title("Koha e ekzekutimit")
-axes[1].set_xlabel("Numri i reads")
-axes[1].set_ylabel("Sekonda")
-axes[1].legend()
-axes[1].grid(True, alpha=0.3)
+def main():
+    parser = argparse.ArgumentParser(
+        description="Vizaton vetëm rezultate scalability me konfigurim konsistent."
+    )
+    parser.add_argument("--input", default="scalability_no_consensus.csv")
+    parser.add_argument("--output", default="scalability.png")
+    args = parser.parse_args()
 
-ideal_m = [mem[0] * r / reads[0] for r in reads]
-axes[2].plot(reads, mem, "o-", label="Memoria e matur")
-axes[2].plot(reads, ideal_m, "--", label="Rritje lineare ideale")
-axes[2].set_title("Memoria kulmore")
-axes[2].set_xlabel("Numri i reads")
-axes[2].set_ylabel("MB")
-axes[2].legend()
-axes[2].grid(True, alpha=0.3)
+    rows, consensus_enabled = load_results(args.input)
+    reads = [int(row["reads"]) for row in rows]
+    naive = [int(row["naive"]) for row in rows]
+    candidates = [int(row["candidates"]) for row in rows]
+    times = [float(row["t_total"]) for row in rows]
 
-axes[0].set_xticks(reads)
-axes[0].set_xticklabels(reads)
-axes[0].xaxis.set_minor_formatter(NullFormatter())
+    if len(rows) >= 6:
+        analyze_scaling([
+            {"reads": int(row["reads"]), "naive": int(row["naive"]),
+             "candidates": int(row["candidates"]), "t_total": float(row["t_total"]),
+             "memory_mb": float(row["memory_mb"])}
+            for row in rows
+        ])
+    else:
+        print("Alpha nuk raportohet: duhen të paktën 6 madhësi dataset-i.")
 
-plt.tight_layout()
-plt.savefig("scalability.png", dpi=150)
-print("U ruajt: scalability.png")
-plt.show()
+    fig, axes = plt.subplots(1, 3, figsize=(16, 4.8))
+    axes[0].loglog(reads, naive, "o-", label="Krahasime naive teorike (n²)")
+    axes[0].loglog(reads, candidates, "s-", label="Kandidatë nga indeksi k-mer")
+    axes[0].set_title("Kandidatët kundrejt krahasimeve naive")
+    axes[0].set_xlabel("Numri i reads")
+    axes[0].set_ylabel("Krahasime (shkallë logaritmike)")
+    axes[0].legend()
+    axes[0].grid(True, which="both", alpha=0.3)
+
+    axes[1].plot(reads, times, "o-", label="Koha e matur")
+    axes[1].set_title("Koha e ekzekutimit")
+    axes[1].set_xscale("log")
+    axes[1].set_xlabel("Numri i reads")
+    axes[1].set_ylabel("Sekonda")
+    axes[1].legend()
+    axes[1].grid(True, alpha=0.3)
+
+    memory_groups = defaultdict(list)
+    for row in rows:
+        method = row.get("memory_method", "unknown")
+        memory_groups[method].append((int(row["reads"]), float(row["memory_mb"])))
+    for method, points in sorted(memory_groups.items()):
+        points.sort()
+        if len(memory_groups) == 1:
+            axes[2].plot([point[0] for point in points], [point[1] for point in points],
+                         "o-", label=f"Memoria kulmore ({method})")
+        else:
+            axes[2].scatter(
+                [point[0] for point in points],
+                [point[1] for point in points],
+                label=f"Memoria kulmore ({method})",
+            )
+    axes[2].set_title("Memoria kulmore e procesit")
+    axes[2].set_xscale("log")
+    axes[2].set_xlabel("Numri i reads")
+    axes[2].set_ylabel("MB")
+    axes[2].legend()
+    axes[2].grid(True, alpha=0.3)
+
+    mode_label = "me consensus" if consensus_enabled else "pa consensus"
+    fig.suptitle(f"Shkallëzueshmëria — benchmark {mode_label}")
+    labels = [f"{value:,}" for value in reads]
+    for axis in axes:
+        axis.set_xticks(reads)
+        axis.set_xticklabels(labels, rotation=30, ha="right", fontsize=8)
+    axes[0].xaxis.set_minor_formatter(NullFormatter())
+
+    fig.tight_layout()
+    fig.savefig(args.output, dpi=150)
+    plt.close(fig)
+    print(f"U ruajt: {args.output}")
+
+
+if __name__ == "__main__":
+    main()
